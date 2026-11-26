@@ -469,6 +469,35 @@ gitssh() {
   git remote set-url "$remote" "$new" && echo "$remote: $url -> $new"
 }
 
+# Usage:
+#   gitset https://github.com/user/repo.git
+#   gitset git@github.com:user/repo.git
+gitset() {
+  local url="$1" new
+
+  if [[ -z "$url" ]]; then
+    echo "usage: gitset <https-or-ssh-url>" >&2
+    return 1
+  fi
+
+  if [[ "$url" == http://* || "$url" == https://* ]]; then
+    # Strip scheme and optional user@, then turn the first "/" into ":"
+    new=$(sed -E 's#^https?://([^@/]+@)?([^/]+)/(.+)$#git@\2:\3#' <<< "$url")
+  elif [[ "$url" == git@* ]]; then
+    new="$url"
+  else
+    echo "gitset: unrecognized URL format: $url" >&2
+    return 1
+  fi
+
+  # Use set-url if origin exists, otherwise add it
+  if git remote get-url origin >/dev/null 2>&1; then
+    git remote set-url origin "$new"
+  else
+    git remote add origin "$new"
+  fi && echo "origin -> $new"
+}
+
 
 # ==============================================================================
 # CLIPBOARD: clip / clip_show
