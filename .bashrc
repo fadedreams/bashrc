@@ -2536,8 +2536,12 @@ opm-upload() {
 }
 
 opm-get() {
-  docker run --rm "$_OPM_IMG" opm get "${1:-fadedreams/headprobe}"
+  docker run --rm "$_OPM_IMG" sh -c '
+    for p in $(opm search "$1" | grep -o "^[^ ]*/[^ ]*" | grep "^$1/"); do
+      opm get "$p"
+    done' sh "${1:-fadedreams}"
 }
+
 
 # ---------- profx [-t seconds] [-l lang] <command...> ----------
 # One entry point for all profilers below. Flags go BEFORE the command.
