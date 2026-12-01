@@ -2518,6 +2518,27 @@ toolv() {
   done
 }
 
+# OPM helpers (run inside the OpenResty docker image)
+_OPM_IMG=openresty/openresty:bookworm-fat
+
+opm-build() {
+  docker run --rm \
+    -v "$PWD":/work -w /work \
+    -v ~/.opmrc:/root/.opmrc \
+    "$_OPM_IMG" opm build "$@"
+}
+
+opm-upload() {
+  docker run --rm -it \
+    -v "$PWD":/work -w /work \
+    -v ~/.opmrc:/root/.opmrc \
+    "$_OPM_IMG" opm upload "$@"
+}
+
+opm-get() {
+  docker run --rm "$_OPM_IMG" opm get "${1:-fadedreams/headprobe}"
+}
+
 # ---------- profx [-t seconds] [-l lang] <command...> ----------
 # One entry point for all profilers below. Flags go BEFORE the command.
 #   -t N      stop automatically after N seconds (default: run until Ctrl+C, press it once)
