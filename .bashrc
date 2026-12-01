@@ -149,8 +149,62 @@ alias ping='ping -c 5'
 # --- Misc ---------------------------------------------------------------------
 
 alias path='echo -e ${PATH//:/\\n}'
-alias now='date +"%T"'
-alias nowdate='date +"%Y-%m-%d"'
+
+
+alias now='date +"%Y-%m-%d %T %Z (UTC%:z)"'
+alias nowunix='date +%s'
+
+# nowcountry <country|city|Region/City>   time in another place
+#   nowcountry japan
+#   nowcountry "new york"
+#   nowcountry Europe/Paris
+#   nowcountry                  (no arg: a short list of common places)
+nowcountry() {
+  typeset -A zones=(
+    usa America/New_York    us America/New_York    "new york" America/New_York
+    california America/Los_Angeles                 "los angeles" America/Los_Angeles
+    canada America/Toronto  brazil America/Sao_Paulo   mexico America/Mexico_City
+    uk Europe/London        england Europe/London  ireland Europe/Dublin
+    france Europe/Paris     germany Europe/Berlin  spain Europe/Madrid
+    italy Europe/Rome       sweden Europe/Stockholm    netherlands Europe/Amsterdam
+    turkey Europe/Istanbul  russia Europe/Moscow   ukraine Europe/Kyiv
+    egypt Africa/Cairo      nigeria Africa/Lagos   "south africa" Africa/Johannesburg
+    uae Asia/Dubai          dubai Asia/Dubai       iran Asia/Tehran
+    india Asia/Kolkata      pakistan Asia/Karachi  china Asia/Shanghai
+    japan Asia/Tokyo        korea Asia/Seoul       singapore Asia/Singapore
+    australia Australia/Sydney                     "new zealand" Pacific/Auckland
+  )
+
+  _nowcountry_one() {   # label zone
+    printf '%-16s %s\n' "$1" "$(TZ="$2" date +"%Y-%m-%d %H:%M:%S %Z (UTC%:z)")"
+  }
+
+  if (( $# == 0 )); then
+    local k
+    for k in utc "new york" uk germany iran india china japan australia; do
+      if [[ $k == utc ]]; then _nowcountry_one "UTC" UTC
+      else _nowcountry_one "$k" "${zones[$k]}"; fi
+    done
+    unset -f _nowcountry_one
+    return
+  fi
+
+  local query="${(L)*}" zone
+  zone="${zones[$query]}"
+  [[ -z $zone ]] && zone="$*"        # allow raw IANA names like Europe/Paris
+
+  if [[ -e /usr/share/zoneinfo/$zone ]]; then
+    _nowcountry_one "$*" "$zone"
+  else
+    echo "nowcountry: unknown place '$*'. Try a country from the list or a zone like Europe/Paris" >&2
+    unset -f _nowcountry_one
+    return 1
+  fi
+  unset -f _nowcountry_one
+}
+
+
+
 alias serve='python3 -m http.server 8000'
 alias cwd='pwd | tr -d "\n" | xclip -selection clipboard && echo "PWD copied: $(pwd)"'
 alias clast='fc -ln -1 | tr -d "\n" | xclip -selection clipboard && echo "Last command copied."'
