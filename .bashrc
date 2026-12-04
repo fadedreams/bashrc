@@ -1,6 +1,6 @@
 # ==============================================================================
 #  .bashrc  (ported from .zshrc, needs bash 4.3+)
-#  Prompt: starship   Navigation: zoxide, fzf, fd   CLI: eza, bat, nvim, ripgrep
+#  Prompt: starship   Navigation: fzf, fd   CLI: eza, bat, nvim, ripgrep
 # ==============================================================================
 
 # Interactive shells only
@@ -130,8 +130,6 @@ _save_last_dir() {
 [[ $PROMPT_COMMAND == *_save_last_dir* ]] ||
   PROMPT_COMMAND="_save_last_dir${PROMPT_COMMAND:+;$PROMPT_COMMAND}"
 
-# zoxide goes after completion and prompt setup
-command -v zoxide >/dev/null 2>&1 && eval "$(zoxide init bash)"
 
 # ==============================================================================
 # ALIASES
