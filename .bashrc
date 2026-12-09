@@ -1,8 +1,3 @@
-# ==============================================================================
-# ALIASES
-#   (aliases.zsh is sourced above too: keep each alias in ONE place only.)
-# ==============================================================================
-
 # --- General ------------------------------------------------------------------
 
 alias v="nvim"
@@ -806,6 +801,20 @@ extract() {
     echo "extract: file not found: $1"
     return 1
   fi
+}
+
+# try 5 'bash <(curl -fsSL "https://raw.githubusercontent.com/fadedreams/cfg_server/main/elk9.sh?$(date +%s)")'
+# try 'bash <(curl -fsSL "https://raw.githubusercontent.com/fadedreams/cfg_server/main/elk9.sh?$(date +%s)")'
+try() {
+  local delay=5
+  if [[ $1 =~ ^[0-9]+$ ]]; then
+    delay=$1
+    shift
+  fi
+  until eval "$@"; do
+    echo "try: failed (exit $?), retrying in ${delay}s... (Ctrl+C to stop)" >&2
+    sleep "$delay"
+  done
 }
 
 # ==============================================================================
