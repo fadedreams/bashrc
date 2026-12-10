@@ -1,10 +1,14 @@
+# ==============================================================================
+# ~/.bashrc  (converted from zsh)
+# ==============================================================================
+
 # --- General ------------------------------------------------------------------
 
 alias v="nvim"
 alias vi=vim
 alias py="python3"
 alias docker-compose="docker compose"
-alias reload='exec zsh'          # clean restart instead of re-sourcing
+alias reload='exec bash'         # clean restart instead of re-sourcing
 alias c='clear'
 
 # --- Safety (ask before overwriting / deleting) -------------------------------
@@ -13,6 +17,19 @@ alias rm='rm -I'
 alias cp='cp -i'
 alias mv='mv -i'
 alias mkdir='mkdir -pv'
+
+# _usage <name> <description> <example...>
+# Shared helper used by every function below. Defined first so it is always available.
+_usage() {
+  local name="$1" desc="$2"
+  shift 2
+  printf 'Usage:\n'
+  local line
+  for line in "$@"; do
+    printf '  %s\n' "$line"
+  done
+  printf '\n%s: %s\n' "$name" "$desc"
+}
 
 # mkcd <dir>   create a directory (and parents) and cd into it
 mkcd() {
@@ -33,7 +50,7 @@ alias ...='cd ../..'
 alias ....='cd ../../..'
 
 alias mark='pwd > ~/.lastdir'
-alias jump='cd $(cat ~/.lastdir 2>/dev/null || echo ~)'
+alias jump='cd "$(cat ~/.lastdir 2>/dev/null || echo ~)"'
 
 # --- Listing files (the "ls family") ------------------------------------------
 
@@ -43,7 +60,6 @@ alias l='command ls -CF --color=auto'
 # ll: detailed list with octal permissions and risky-permission highlighting.
 #   ll              # current directory
 #   ll somefile     # one file or directory
-# Safer long listing with permission-risk hints.
 ll() {
     local show_dir_itself=0 limit=0 sort_flag="" by_size=0 reverse=0 want_help=0 spec dir_totals=1
 
@@ -363,9 +379,7 @@ ll() {
 }
 
 # lsp: the old fancy "ls" (size-sorted, dirs first, risky perms in red).
-# A function (not an alias) so it can take arguments: lsp somedir
-# Tip: pass a single directory. Several args make ls print "dir:" headings.
-function lsp() {
+lsp() {
     if [[ "$1" == -h || "$1" == --help ]]; then
         _usage "lsp" "Like ll, but sorted by size (largest first), directories listed first." \
           "lsp [dir]" \
@@ -379,9 +393,7 @@ function lsp() {
 }
 
 # lb: like lsp, without the octal mode column
-#   lb              # current directory
-#   lb /etc         # another directory
-function lb() {
+lb() {
     if [[ "$1" == -h || "$1" == --help ]]; then
         _usage "lb" "Like lsp, without the octal mode column. Sorted by size, dirs first." \
           "lb [dir]" \
@@ -394,21 +406,14 @@ function lb() {
     command ls -lAhS "$@" | awk 'NR>1 {p=$1; name=$9; for(i=10;i<=NF;i++) name=name " " $i; line=sprintf("%-4s %s %s %s  %-10s %-10s %-7s %-12s %s", substr(p,1,1), substr(p,2,3), substr(p,5,3), substr(p,8,3), $3, $4, $5, sprintf("%s %2s %5s",$6,$7,$8), name); if (substr(p,1,1)=="d") d[++nd]=line; else f[++nf]=line} END {for(i=1;i<=nd;i++) print d[i]; for(i=1;i<=nf;i++) print f[i]}'
 }
 
-#list by modification time
+# list by modification time / size / directories / hidden / files / symlinks / executables
 alias lm='command ls --color=auto -lhtA'
-#list by size
 alias lss='command ls --color=auto -lhSA'
-#list directories
 alias ld='command ls --color=auto -d .[!.]*/ */ 2>/dev/null'
-#list hidden
 alias lh='command ls --color=auto -d .[!.]*'
-#list files only (renamed from lf: it shadowed the lf file manager)
 alias lsf='command ls --color=always -lhA | grep -v "^d"'
-#list symlinks
 alias l@='command ls --color=always -lA | grep "^l"'
-#list executables
 alias lx='find . -maxdepth 1 -type f -executable -exec ls --color=auto -lh {} +'
-#list total
 alias lt='du -sh .'
 
 # --- Disk usage ---------------------------------------------------------------
@@ -420,7 +425,7 @@ alias dud='du -sh .'
 # --- Search / colors ----------------------------------------------------------
 
 alias grep='grep --color=auto'
-(( $+commands[colordiff] )) && alias diff='colordiff'
+command -v colordiff >/dev/null 2>&1 && alias diff='colordiff'
 alias tree="command tree -C -I 'node_modules|dist|.git|.next|.gitignore|.DS_Store|.env|.env.local|.cache|.vscode|.idea|coverage|build|out|tmp|.turbo|.eslintcache'"
 
 # --- Files --------------------------------------------------------------------
@@ -487,8 +492,9 @@ dka() {
       "dka  # kill everything running"
     return 0
   fi
-  local -a c=(${(f)"$(docker ps -q)"})
-  (( $#c )) && docker kill $c
+  local c
+  mapfile -t c < <(docker ps -q)
+  (( ${#c[@]} )) && docker kill "${c[@]}"
 }
 
 # dda   remove ALL containers, images and volumes (asks first)
@@ -499,11 +505,15 @@ dda() {
       "dda  # asks for confirmation first"
     return 0
   fi
-  read -q "?Remove ALL containers, images and volumes? [y/N] " || { echo; return 1 }
+  local ans
+  read -r -n1 -p "Remove ALL containers, images and volumes? [y/N] " ans
   echo
-  local -a c=(${(f)"$(docker ps -aq)"}) i=(${(f)"$(docker images -aq)"})
-  (( $#c )) && docker rm -f $c
-  (( $#i )) && docker rmi -f $i
+  [[ "$ans" == [yY] ]] || return 1
+  local c i
+  mapfile -t c < <(docker ps -aq)
+  mapfile -t i < <(docker images -aq)
+  (( ${#c[@]} )) && docker rm -f "${c[@]}"
+  (( ${#i[@]} )) && docker rmi -f "${i[@]}"
   docker system prune -a -f --volumes
 }
 
@@ -517,7 +527,7 @@ alias ping='ping -c 5'
 
 # --- Misc ---------------------------------------------------------------------
 
-alias path='echo -e ${PATH//:/\\n}'
+alias path='echo -e "${PATH//:/\\n}"'
 alias now='date +"%Y-%m-%d %T %Z (UTC%:z)"'
 alias nowunix='date +%s'
 
@@ -532,19 +542,19 @@ nowcountry() {
       "nowcountry               # short list of common places"
     return 0
   fi
-  typeset -A zones=(
-    usa America/New_York    us America/New_York    "new york" America/New_York
-    california America/Los_Angeles                 "los angeles" America/Los_Angeles
-    canada America/Toronto  brazil America/Sao_Paulo   mexico America/Mexico_City
-    uk Europe/London        england Europe/London  ireland Europe/Dublin
-    france Europe/Paris     germany Europe/Berlin  spain Europe/Madrid
-    italy Europe/Rome       sweden Europe/Stockholm    netherlands Europe/Amsterdam
-    turkey Europe/Istanbul  russia Europe/Moscow   ukraine Europe/Kyiv
-    egypt Africa/Cairo      nigeria Africa/Lagos   "south africa" Africa/Johannesburg
-    uae Asia/Dubai          dubai Asia/Dubai       iran Asia/Tehran
-    india Asia/Kolkata      pakistan Asia/Karachi  china Asia/Shanghai
-    japan Asia/Tokyo        korea Asia/Seoul       singapore Asia/Singapore
-    australia Australia/Sydney                     "new zealand" Pacific/Auckland
+  declare -A zones=(
+    [usa]=America/New_York    [us]=America/New_York    ["new york"]=America/New_York
+    [california]=America/Los_Angeles ["los angeles"]=America/Los_Angeles
+    [canada]=America/Toronto  [brazil]=America/Sao_Paulo   [mexico]=America/Mexico_City
+    [uk]=Europe/London        [england]=Europe/London  [ireland]=Europe/Dublin
+    [france]=Europe/Paris     [germany]=Europe/Berlin  [spain]=Europe/Madrid
+    [italy]=Europe/Rome       [sweden]=Europe/Stockholm    [netherlands]=Europe/Amsterdam
+    [turkey]=Europe/Istanbul  [russia]=Europe/Moscow   [ukraine]=Europe/Kyiv
+    [egypt]=Africa/Cairo      [nigeria]=Africa/Lagos   ["south africa"]=Africa/Johannesburg
+    [uae]=Asia/Dubai          [dubai]=Asia/Dubai       [iran]=Asia/Tehran
+    [india]=Asia/Kolkata      [pakistan]=Asia/Karachi  [china]=Asia/Shanghai
+    [japan]=Asia/Tokyo        [korea]=Asia/Seoul       [singapore]=Asia/Singapore
+    [australia]=Australia/Sydney                     ["new zealand"]=Pacific/Auckland
   )
 
   _nowcountry_one() {   # label zone
@@ -561,7 +571,7 @@ nowcountry() {
     return
   fi
 
-  local query="${(L)*}" zone
+  local query="${*,,}" zone
   zone="${zones[$query]}"
   [[ -z $zone ]] && zone="$*"        # allow raw IANA names like Europe/Paris
 
@@ -574,7 +584,6 @@ nowcountry() {
   fi
   unset -f _nowcountry_one
 }
-
 
 alias serve='python3 -m http.server 8000'
 alias cwd='pwd | tr -d "\n" | xclip -selection clipboard && echo "PWD copied: $(pwd)"'
@@ -776,9 +785,6 @@ io_snapshot() {
 # ==============================================================================
 
 # extract [-d DIR] [-l] [-f] ARCHIVE...
-#   -d DIR  extract into DIR (default: ./<archive-name>/ if the archive has multiple top-level entries, else .)
-#   -l      list contents only (after validation), don't extract
-#   -f      skip the unsafe-path check (not recommended)
 extract() {
   if [ -f "$1" ]; then
     echo "==> $1"
@@ -803,8 +809,7 @@ extract() {
   fi
 }
 
-# try 5 'bash <(curl -fsSL "https://raw.githubusercontent.com/fadedreams/cfg_server/main/elk9.sh?$(date +%s)")'
-# try 'bash <(curl -fsSL "https://raw.githubusercontent.com/fadedreams/cfg_server/main/elk9.sh?$(date +%s)")'
+# try [delay] <command>   retry a command until it succeeds
 try() {
   local delay=5
   if [[ $1 =~ ^[0-9]+$ ]]; then
@@ -822,7 +827,6 @@ try() {
 # ==============================================================================
 
 # chp <file|dir>... <u|g|o|a combo> <perms>
-#   perms: rwx, rw-, r-x, r--, ---  (exact, like r-x)  or  -  (no permissions)
 chp() {
     if (( $# == 0 )) || [[ "$1" == -h || "$1" == --help ]]; then
         _usage "chp" "Set permissions for owner (u), group (g), others (o) or all (a)." \
@@ -841,8 +845,9 @@ chp() {
         return 1
     fi
 
-    local who="${@[-2]}" perms="${@[-1]}"
-    local files=("${@[1,-3]}")
+    local args=("$@")
+    local who="${args[-2]}" perms="${args[-1]}"
+    local files=("${args[@]:0:$#-2}")
     local re_who='^[ugoa]+$'
     local re_perms='^([r-][w-][x-]|[rwx]+|-)$'
 
@@ -918,10 +923,6 @@ _chmod_path_info() {  # prints "<octal> <owner>:<group>" for a path
   printf '%s%s %s:%s\n' "$sp" "$oct" "$owner" "$group"
 }
 
-# Colors come from variables set (as locals) in chmod_explain:
-# CG green, CY yellow, CR red, CM magenta, CC cyan, CD dim, B bold, Z reset
-
-# --- main --------------------------------------------------------------------
 # chmod_explain <octal-mode | path>
 chmod_explain() {
   local arg=$1 mode target="" kind=file info own=""
@@ -1055,13 +1056,13 @@ setg() {
         return 1
     fi
     local perms="rwx" group re='^([r-][w-][x-]|[rwx]+)$'
-    local -a args=("$@")
+    local args=("$@")
     if (( $# >= 3 )) && [[ "${args[-1]}" =~ $re ]]; then
         perms="${args[-1]}"
-        args=("${(@)args[1,-2]}")
+        args=("${args[@]:0:$#-1}")
     fi
     group="${args[-1]}"
-    local -a files=("${(@)args[1,-2]}")
+    local files=("${args[@]:0:${#args[@]}-1}")
     setfacl -m "g:${group}:${perms}" -- "${files[@]}" 2>/dev/null \
         || sudo setfacl -m "g:${group}:${perms}" -- "${files[@]}"
 }
@@ -1075,8 +1076,9 @@ rmg() {
           "rmg a.txt b.txt devs    # from two files"
         return 1
     fi
-    local group="${@[-1]}"
-    local -a files=("${@[1,-2]}")
+    local args=("$@")
+    local group="${args[-1]}"
+    local files=("${args[@]:0:${#args[@]}-1}")
     setfacl -x "g:${group}" -- "${files[@]}" 2>/dev/null \
         || sudo setfacl -x "g:${group}" -- "${files[@]}"
 }
@@ -1124,7 +1126,7 @@ gitroot() {
   fi
   local root
   root=$(git rev-parse --show-toplevel 2>/dev/null) || {
-    print -u2 "Not inside a Git repository"
+    echo "Not inside a Git repository" >&2
     return 1
   }
   cd "$root"
@@ -1143,7 +1145,6 @@ gittest() {
 }
 
 # gitadd [KEY_PATH | -ssh_private KEY_PATH] [-name NAME] [-email EMAIL]
-#   Load an SSH key into the shared agent and set the global git identity.
 gitadd() {
   local key="" arg_name="fadedreams" arg_email="fadedreams7@gmail.com"
 
@@ -1227,9 +1228,6 @@ gitssh() {
       "gitssh upstream        # the 'upstream' remote"
     return 0
   fi
-  # Convert HTTPS git URLs to SSH form.
-  #   gitssh <https-url>   -> prints the SSH URL
-  #   gitssh [remote]      -> converts that remote in the current repo (default: origin)
   local conv='s#^https://([^@/]+@)?([^/]+)/(.+)$#git@\2:\3#'
 
   if [[ "$1" == https://* ]]; then
@@ -1265,7 +1263,6 @@ gitset() {
   fi
 
   if [[ "$url" == http://* || "$url" == https://* ]]; then
-    # Strip scheme and optional user@, then turn the first "/" into ":"
     new=$(sed -E 's#^https?://([^@/]+@)?([^/]+)/(.+)$#git@\2:\3#' <<< "$url")
   elif [[ "$url" == git@* ]]; then
     new="$url"
@@ -1274,7 +1271,6 @@ gitset() {
     return 1
   fi
 
-  # Use set-url if origin exists, otherwise add it
   if git remote get-url origin >/dev/null 2>&1; then
     git remote set-url origin "$new"
   else
@@ -1291,19 +1287,17 @@ scan_leaks() {
       "git add app.py && scan_leaks"
     return 0
   fi
-  emulate -L zsh
-  setopt pipefail
 
   local repo diff_file findings_file
-  local gitleaks_status=0 fallback_status=0
+  local gitleaks_status=0
 
   git rev-parse --is-inside-work-tree >/dev/null 2>&1 || {
-    print -u2 "scan_leaks: not inside a Git repository"
+    echo "scan_leaks: not inside a Git repository" >&2
     return 2
   }
 
   if git diff --cached --quiet; then
-    print "scan_leaks: no staged changes"
+    echo "scan_leaks: no staged changes"
     return 0
   fi
 
@@ -1314,7 +1308,7 @@ scan_leaks() {
     return 2
   }
 
-  trap 'rm -f "$diff_file" "${diff_file}.added" "$findings_file"' EXIT INT TERM HUP
+  trap 'rm -f "$diff_file" "${diff_file}.added" "$findings_file"' RETURN
 
   git -C "$repo" diff --cached \
     --no-ext-diff \
@@ -1327,10 +1321,10 @@ scan_leaks() {
     ':(exclude)pnpm-lock.yaml' \
     > "$diff_file" || return 2
 
-  print "Scanning staged changes for secrets..."
+  echo "Scanning staged changes for secrets..."
 
   # Prefer gitleaks. Commands cover current and older gitleaks releases.
-  if (( $+commands[gitleaks] )); then
+  if command -v gitleaks >/dev/null 2>&1; then
     if gitleaks git --help >/dev/null 2>&1; then
       gitleaks git "$repo" \
         --pre-commit \
@@ -1348,13 +1342,13 @@ scan_leaks() {
     fi
 
     if (( gitleaks_status != 0 )); then
-      print -u2
-      print -u2 "BLOCKED: gitleaks found a potential secret."
-      print -u2 "Remove the secret, rotate it if exposed, then stage the safe version."
+      echo >&2
+      echo "BLOCKED: gitleaks found a potential secret." >&2
+      echo "Remove the secret, rotate it if exposed, then stage the safe version." >&2
       return 1
     fi
   else
-    print "gitleaks not found; using built-in fallback checks."
+    echo "gitleaks not found; using built-in fallback checks."
   fi
 
   # Extract only newly added lines. Exclude diff headers such as +++ b/file.
@@ -1376,7 +1370,7 @@ scan_leaks() {
     "${diff_file}.added" >> "$findings_file" 2>/dev/null
 
   # Detect long, high-entropy strings when Python 3 is available.
-  if (( $+commands[python3] )); then
+  if command -v python3 >/dev/null 2>&1; then
     python3 - "${diff_file}.added" >> "$findings_file" <<'PY'
 import math
 import re
@@ -1421,39 +1415,34 @@ PY
   rm -f "${diff_file}.added"
 
   if [[ -s "$findings_file" ]]; then
-    print -u2
-    print -u2 "BLOCKED: potential secrets found in staged changes:"
-    print -u2
+    echo >&2
+    echo "BLOCKED: potential secrets found in staged changes:" >&2
+    echo >&2
     sed 's/^/  /' "$findings_file" >&2
-    print -u2
-    print -u2 "Review with: git diff --cached"
-    print -u2 "Unstage with: git restore --staged <file>"
-    print -u2 "If a real credential was exposed, rotate it immediately."
-    fallback_status=1
-  else
-    print "Secret scan passed."
+    echo >&2
+    echo "Review with: git diff --cached" >&2
+    echo "Unstage with: git restore --staged <file>" >&2
+    echo "If a real credential was exposed, rotate it immediately." >&2
+    return 1
   fi
 
-  return $fallback_status
+  echo "Secret scan passed."
+  return 0
 }
 
 
 # ==============================================================================
 # CLIPBOARD: clip / clip_show
-#    Works in zsh and bash. Handles macOS, SSH (OSC 52), xclip, xsel, wl-copy.
+#    Works in bash. Handles macOS, SSH (OSC 52), xclip, xsel, wl-copy.
 #
 #      clip <file>                 copy a file's contents
 #      clip <command> [args...]    run a command and copy its output
 #      <cmd> | clip                copy piped output
 #      clip_show ...               same, but also prints to the terminal
-#
-#    (The "| clip" -> "|& clip" accept-line rewrite is defined near the top,
-#     before the plugins load.)
 # ==============================================================================
 
 # --- Progress helpers (draw on stderr, only when it's a terminal) --------------
 
-# Spinner line. Usage: _clip_spinner <index> <label>
 _clip_spinner() {
     [ -t 2 ] || return 0
     local frames='⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'
@@ -1461,7 +1450,6 @@ _clip_spinner() {
     printf '\r\033[K%s %s' "${frames:$i:1}" "$2" >&2
 }
 
-# Progress bar. Usage: _clip_bar <bytes-done> <bytes-total>
 _clip_bar() {
     [ -t 2 ] || return 0
     local cur=$1 total=$2 width=30 pct filled i bar=""
@@ -1481,7 +1469,6 @@ _clip_progress_clear() {
 }
 
 # Stream a file to stdout in chunks, drawing the bar unless quiet.
-# Usage: _clip_stream <file> <total-bytes> [quiet]
 _clip_stream() {
     local f=$1 total=$2 q=$3 chunk=65535 off=0 i=0 cur
     while [ "$off" -lt "$total" ]; do
@@ -1495,8 +1482,6 @@ _clip_stream() {
 }
 
 # --- Low-level: send a file's exact bytes to the right clipboard ---------------
-# With "quiet" it draws nothing (used for periodic refreshes while streaming).
-# Usage: _clip_send_file <file> [quiet]
 _clip_send_file() {
     local f=$1 q=$2 total rc=0 b64="" chunk=65535 off=0 i=0 cur
     total=$(wc -c <"$f" | tr -d ' ')
@@ -1535,15 +1520,13 @@ _clip_send_file() {
 }
 
 # --- clip: copy silently with progress (nothing printed to the terminal) -------
-# Usage: clip <file> | clip <command> [args...] | <cmd> | clip
 clip() {
     if [[ "$1" == -h || "$1" == --help ]]; then
         _usage "clip" "Copy to the clipboard silently (with a progress indicator on a terminal)." \
           "clip <file> | clip <command> [args...] | <cmd> | clip" \
           "clip notes.txt         # a file's contents" \
           "clip git status        # a command's output" \
-          "cat log.txt | clip     # piped input" \
-          "git diff | clip        # zsh rewrites it to |& clip"
+          "cat log.txt | clip     # piped input"
         return 0
     fi
     local tmp line n=0 interrupted=0 last=$SECONDS rc=0 size pid i=0
@@ -1615,11 +1598,7 @@ clip() {
     # ---- Command mode (streaming-friendly) ----
     tmp=$(mktemp) || return 1
 
-    if [ -n "$ZSH_VERSION" ]; then
-        setopt local_options no_monitor no_notify
-    else
-        case $- in *m*) had_monitor=1; set +m ;; esac
-    fi
+    case $- in *m*) had_monitor=1; set +m ;; esac
 
     trap 'interrupted=1' INT
     { "$@" >"$tmp" 2>&1 & } 2>/dev/null
@@ -1669,7 +1648,6 @@ clip() {
 }
 
 # --- clip_show: like clip, but also prints the content to the terminal ---------
-# Usage: clip_show <file> | clip_show <command> [args...] | <cmd> | clip_show
 clip_show() {
     if [[ "$1" == -h || "$1" == --help ]]; then
         _usage "clip_show" "Like clip, but also prints the content to the terminal." \
@@ -1796,7 +1774,6 @@ kill9() {
 
 # explain_port <port>
 #   Pretty diagnostics for every process listening on a TCP or UDP port.
-#   Works in zsh and bash (Linux).
 explain_port() {
     local port="${1:-}"
     if [[ -z "$port" || "$port" == -h || "$port" == --help ]]; then
@@ -1930,10 +1907,8 @@ explain_port() {
         }
     ' <<< "$sockets"
 
-    # Unique PIDs (plain read loop: mapfile does not exist in zsh).
-    while IFS= read -r pid; do
-        [[ -n "$pid" ]] && pids+=("$pid")
-    done < <(grep -oE 'pid=[0-9]+' <<< "$sockets" | cut -d= -f2 | sort -nu)
+    # Unique PIDs
+    mapfile -t pids < <(grep -oE 'pid=[0-9]+' <<< "$sockets" | cut -d= -f2 | sort -nu)
 
     if (( ${#pids[@]} == 0 )); then
         printf '\n  %sProcess details are hidden%s (owned by another user).\n' \
@@ -2104,9 +2079,8 @@ explain_port() {
     _ep_cleanup
 }
 
-# check_port: left unchanged on purpose (no-arg behavior lists busy ports).
+# check_port: no args lists busy ports; with args reports OPEN/CLOSED per port.
 check_port() {
-    # No args: list all busy (listening) ports
     if [[ $# -eq 0 ]]; then
         echo "Listening ports (TCP/UDP):"
         sudo ss -tulnpH 2>/dev/null | awk '{printf "%-6s %-28s %s\n", $1, $5, $7}' | sort -u
@@ -2116,7 +2090,6 @@ check_port() {
     local port out any_closed=0
 
     for port in "$@"; do
-        # matches the port exactly, so 80 won't match 8080
         out=$(sudo ss -tulnpH 2>/dev/null | awk -v p=":$port" '$5 ~ p"$"')
 
         if [[ -n "$out" ]]; then
@@ -2252,11 +2225,9 @@ smart_kill() {
 
   # --- find root PIDs ---
   if [[ $target == :* || $target =~ ^[0-9]+$ ]]; then
-    while IFS= read -r line; do [[ -n $line ]] && roots+=("$line"); done \
-      < <(lsof -t -nP -iTCP:"${target#:}" -sTCP:LISTEN 2>/dev/null)
+    mapfile -t roots < <(lsof -t -nP -iTCP:"${target#:}" -sTCP:LISTEN 2>/dev/null)
   else
-    while IFS= read -r line; do [[ -n $line ]] && roots+=("$line"); done \
-      < <({ pgrep -x "$target"; pgrep -f "^(\S*/)?$target(\s|\$)"; } 2>/dev/null)
+    mapfile -t roots < <({ pgrep -x "$target"; pgrep -f "^(\S*/)?$target(\s|\$)"; } 2>/dev/null | sort -un)
   fi
 
   # --- add children recursively, dedupe, skip this shell ---
@@ -2283,7 +2254,7 @@ smart_kill() {
   printf '%-8s %-16s %s\n' PID NAME PORTS
   for pid in "${pids[@]}"; do
     out=$(lsof -a -p "$pid" -nP -iTCP -sTCP:LISTEN -Fn 2>/dev/null | sed -n 's/^n.*:\([0-9]*\)$/\1/p' | sort -u | tr '\n' ' ')
-    for pt in ${=out}; do ports+=("$pt"); done
+    for pt in $out; do ports+=("$pt"); done
     printf '%-8s %-16s %s\n' "$pid" "$(ps -o comm= -p "$pid")" "${out:--}"
   done
 
@@ -2309,7 +2280,7 @@ smart_kill() {
       holders=$(lsof -t -nP -iTCP:"$pt" -sTCP:LISTEN 2>/dev/null | tr '\n' ' ')
       if [[ -n $holders ]]; then
         echo "port $pt still held by: $holders -> force-killing"
-        kill -KILL ${=holders} 2>/dev/null
+        kill -KILL $holders 2>/dev/null
         sleep 0.3
       fi
       if lsof -t -nP -iTCP:"$pt" -sTCP:LISTEN >/dev/null 2>&1; then
@@ -2336,16 +2307,18 @@ find_process() {
         return 1
     fi
     local process_name="$1"
-    local results=$(ps aux | grep "$process_name" | grep -v grep)
+    local results
+    results=$(ps aux | grep "$process_name" | grep -v grep)
     if [ -z "$results" ]; then
         echo "No processes found matching: $process_name"
         return 0
     fi
     echo "Processes matching '$process_name':"
     echo ""
-    ps aux | grep "$process_name" | grep -v grep
+    echo "$results"
     echo ""
-    local count=$(echo "$results" | wc -l)
+    local count
+    count=$(echo "$results" | wc -l)
     echo "Found $count process(es)"
 }
 
@@ -2383,7 +2356,7 @@ kill_apt() {
         $SUDO fuser "$f" >/dev/null 2>&1 && return 0
       fi
     done
-    $SUDO pgrep -x "($procs)" >/dev/null 2>&1 && return 0
+    $SUDO pgrep -x -f "^($procs)$" >/dev/null 2>&1 && return 0
     return 1
   }
 
@@ -2391,7 +2364,7 @@ kill_apt() {
   $SUDO systemctl stop unattended-upgrades apt-daily.service apt-daily-upgrade.service packagekit 2>/dev/null
 
   echo "[kill_apt] Killing apt/dpkg processes..."
-  $SUDO pkill -9 -x "($procs)" 2>/dev/null
+  $SUDO pkill -9 -x -f "^($procs)$" 2>/dev/null
   if command -v fuser >/dev/null 2>&1; then
     local f
     for f in "${locks[@]}"; do
@@ -2449,7 +2422,7 @@ kill_dnf() {
         $SUDO fuser "$f" >/dev/null 2>&1 && return 0
       fi
     done
-    $SUDO pgrep -x "($procs)" >/dev/null 2>&1 && return 0
+    $SUDO pgrep -x -f "^($procs)$" >/dev/null 2>&1 && return 0
     return 1
   }
 
@@ -2458,7 +2431,7 @@ kill_dnf() {
     dnf-automatic-download.service dnf-automatic-notifyonly.service dnfdaemon.service packagekit 2>/dev/null
 
   echo "[kill_dnf] Killing dnf/rpm processes..."
-  $SUDO pkill -9 -x "($procs)" 2>/dev/null
+  $SUDO pkill -9 -x -f "^($procs)$" 2>/dev/null
   if command -v fuser >/dev/null 2>&1; then
     local f
     for f in "${locks[@]}"; do
@@ -2507,7 +2480,7 @@ kill_pacman() {
     if [ -e "$lock" ] && command -v fuser >/dev/null 2>&1; then
       $SUDO fuser "$lock" >/dev/null 2>&1 && return 0
     fi
-    $SUDO pgrep -x "($procs)" >/dev/null 2>&1 && return 0
+    $SUDO pgrep -x -f "^($procs)$" >/dev/null 2>&1 && return 0
     return 1
   }
 
@@ -2515,7 +2488,7 @@ kill_pacman() {
   $SUDO systemctl stop pamac-daemon packagekit 2>/dev/null
 
   echo "[kill_pacman] Killing pacman/pamac/AUR-helper processes..."
-  $SUDO pkill -9 -x "($procs)" 2>/dev/null
+  $SUDO pkill -9 -x -f "^($procs)$" 2>/dev/null
   if [ -e "$lock" ] && command -v fuser >/dev/null 2>&1; then
     $SUDO fuser -k -9 "$lock" >/dev/null 2>&1
   fi
@@ -2576,7 +2549,7 @@ _export_proxy_vars() {
 }
 
 # ssh wrapper: terminals like ghostty advertise a TERM that remote hosts don't know
-function ssh() {
+ssh() {
     if [[ "$TERM" == "xterm-ghostty" ]]; then
         TERM=xterm-256color command ssh "$@"
     else
@@ -2843,17 +2816,16 @@ set_terminal_proxy_socks() {
     local sig="gost -L $bridge -F socks5://$host:$port"
 
     if pgrep -f -- "$sig" >/dev/null 2>&1 && nc -z 127.0.0.1 "$http_port" 2>/dev/null; then
-        # Same upstream already bridged (this tab or another): reuse it
         echo "OpenCode HTTP bridge already running: $bridge"
     else
-        # Missing or pointing at a different SOCKS upstream: restart it
         pkill -f -- "gost -L $bridge" 2>/dev/null
         sleep 0.5
         if nc -z 127.0.0.1 "$http_port" 2>/dev/null; then
             echo "Error: port $http_port is used by something else. Set OPENCODE_BRIDGE_PORT to another port."
             return 1
         fi
-        gost -L "$bridge" -F "socks5://$host:$port" >/dev/null 2>&1 &!
+        gost -L "$bridge" -F "socks5://$host:$port" >/dev/null 2>&1 &
+        disown
         sleep 0.3
         echo "OpenCode HTTP bridge started: $bridge"
     fi
@@ -3032,7 +3004,7 @@ unset_proxy() {
 # --- SSH / apps through a local proxy -----------------------------------------
 
 # ssh_proxy_v2rayn <user@host>   ssh through the local v2rayN SOCKS proxy
-function ssh_proxy_v2rayn() {
+ssh_proxy_v2rayn() {
     if [[ -z "$1" || "$1" == -h || "$1" == --help ]]; then
         _usage "ssh_proxy_v2rayn" "SSH to a host through the local v2rayN proxy (port 10808)." \
           "ssh_proxy_v2rayn <user@host>" \
@@ -3043,7 +3015,7 @@ function ssh_proxy_v2rayn() {
 }
 
 # ssh_proxy_v2raya <user@host>   ssh through the local v2rayA SOCKS proxy
-function ssh_proxy_v2raya() {
+ssh_proxy_v2raya() {
     if [[ -z "$1" || "$1" == -h || "$1" == --help ]]; then
         _usage "ssh_proxy_v2raya" "SSH to a host through the local v2rayA SOCKS proxy (port 20170)." \
           "ssh_proxy_v2raya <user@host>" \
@@ -3054,7 +3026,7 @@ function ssh_proxy_v2raya() {
 }
 
 # vnc-tunnel <ip>   open an SSH tunnel for VNC (then connect to localhost:1)
-function vnc-tunnel() {
+vnc-tunnel() {
     if [[ -z "$1" || "$1" == -h || "$1" == --help ]]; then
         _usage "vnc-tunnel" "Tunnel VNC (port 5901) from the remote host over SSH, via SOCKS 1080. Then connect TigerVNC to localhost:1 (not the remote IP)." \
           "vnc-tunnel <ip>" \
@@ -3065,7 +3037,7 @@ function vnc-tunnel() {
     echo "Then connect TigerVNC to localhost:1 (not the remote IP)."
     ssh -o ProxyCommand="nc -X 5 -x 127.0.0.1:1080 %h %p" \
         -L 5901:localhost:5901 \
-        -N root@$1
+        -N "root@$1"
 }
 
 # brave_proxy [url]   open Brave through the local SOCKS proxy (port 10808)
@@ -3168,7 +3140,6 @@ _detect_port_protocol() {
     [ -z "${found[0]}" ] && found=("Unknown / silent (maybe TLS or custom)")
   fi
 
-  # Join multiple matches (e.g. mixed-mode proxies answer both SOCKS5 and HTTP)
   local IFS=','
   echo "${found[*]}" | sed 's/,/ + /g'
 }
@@ -3203,7 +3174,7 @@ scan_shared_proxy() {
 
   # ---- No host given: sweep the LAN for proxy hosts, then scan each one ----
   if [ -z "$host" ]; then
-    local gw base self sweep hosts h i p rc=0
+    local gw base self sweep hosts h rc=0
 
     gw=$(_default_gateway)
     if [ -z "$gw" ]; then
@@ -3219,7 +3190,7 @@ scan_shared_proxy() {
 
     hosts=$(for i in $(seq 1 254); do
               [[ "$self" == *" $base.$i "* ]] && continue
-              for p in ${=sweep}; do echo "$base.$i $p"; done
+              for p in $sweep; do echo "$base.$i $p"; done
             done | xargs -P 200 -L1 bash -c 'nc -z -w 1 "$0" "$1" 2>/dev/null && echo "$0"' | sort -uV)
 
     if [ -z "$hosts" ]; then
@@ -3227,11 +3198,11 @@ scan_shared_proxy() {
       return 1
     fi
 
-    for h in ${(f)hosts}; do
+    while IFS= read -r h; do
       echo
       echo "=== $h ==="
       scan_shared_proxy "$h" "$mode" || rc=1
-    done
+    done <<< "$hosts"
     return $rc
   fi
 
@@ -3256,9 +3227,7 @@ scan_shared_proxy() {
   local helper_file results_file found
   helper_file=$(mktemp)
   results_file=$(mktemp)
-  {
-    declare -f _detect_port_protocol 2>/dev/null || typeset -f _detect_port_protocol
-  } > "$helper_file"
+  declare -f _detect_port_protocol > "$helper_file"
 
   echo "$ports" | tr ' ' '\n' \
     | xargs -P 200 -I{} bash -c '
@@ -3371,7 +3340,6 @@ wifi_status() {
 # --- DNS (Shecan) -------------------------------------------------------------
 
 # set_shecan_dns [connection] [dns1,dns2] | set_shecan_dns <dns1,dns2>
-#   Defaults: connection DialupInternet, DNS 178.22.122.101,185.51.200.1 (Shecan).
 set_shecan_dns() {
     if [[ "$1" == -h || "$1" == --help ]]; then
         _usage "set_shecan_dns" "Set custom DNS on a NetworkManager connection and restart it (defaults: DialupInternet, Shecan DNS)." \
@@ -3651,7 +3619,7 @@ scan_server_ports() {
   local host="${1:-127.0.0.1}"
   local mode="${2:-common}"   # common | all | START-END | single port
   local extra="1080 1081 3128 3306 3389 5432 5900 6379 7890 8000 8080 8081 8088 \
-8118 8388 8443 8888 9000 9050 9090 10800 10808 10809 10810 12345 20170 27017"
+8118 8388 8443 8888 9000 9050 9090 10800 10808 10809 10810 12345 20170 20171 27017"
 
   local ports
   case "$mode" in
@@ -3664,7 +3632,7 @@ scan_server_ports() {
   echo "Scanning $host ($mode: $(wc -w <<< "$ports") ports) ..."
 
   local open
-  open=$(printf '%s\n' ${(f)ports} \
+  open=$(printf '%s\n' $ports \
     | xargs -P 200 -I{} timeout 1 bash -c \
         '(echo > /dev/tcp/$0/$1) 2>/dev/null && echo $1' "$host" {} \
     | sort -n)
@@ -3681,7 +3649,7 @@ scan_server_ports() {
   printf '%-8s %-16s %s\n' "----" "-------" "-------"
 
   local p svc proc
-  for p in ${(f)open}; do
+  while IFS= read -r p; do
     svc=$(getent services "$p/tcp" 2>/dev/null | awk '{print $1}')
     proc="-"
     if [ $is_local -eq 1 ]; then
@@ -3690,7 +3658,7 @@ scan_server_ports() {
       [ -z "$proc" ] && proc="-"
     fi
     printf '%-8s %-16s %s\n' "$p" "${svc:--}" "$proc"
-  done
+  done <<< "$open"
 }
 
 # --- flush: snapshot and hard-reset the network --------------------------------
@@ -3747,12 +3715,13 @@ flush() {
 
     _fl_step "2/7" "Removing virtual interfaces"
     local iface found=0
-    for iface in ${(f)"$(ip -o link show | awk -F': ' '{print $2}' | grep -E '^(tun|tap|wg|vpn)')"}; do
+    while IFS= read -r iface; do
+      [[ -n "$iface" ]] || continue
       found=1
       _fl_info "removing $iface"
       sudo ip link set "$iface" down 2>/dev/null
       sudo ip link delete "$iface" 2>/dev/null
-    done
+    done < <(ip -o link show | awk -F': ' '{print $2}' | grep -E '^(tun|tap|wg|vpn)')
     (( found )) || _fl_info "none found"
 
     _fl_step "3/7" "Resetting routing tables"
@@ -3788,7 +3757,10 @@ flush() {
     _fl_step "6/7" "Checking default route"
     if ! ip route | grep -q default; then
       _fl_warn "default route missing, restoring"
-      [[ -f "$STATE_DIR/default_route" ]] && sudo ip route add ${=$(<"$STATE_DIR/default_route")} 2>/dev/null
+      if [[ -f "$STATE_DIR/default_route" ]]; then
+        # shellcheck disable=SC2046
+        sudo ip route add $(<"$STATE_DIR/default_route") 2>/dev/null
+      fi
       local PRIMARY
       PRIMARY=$(cat "$STATE_DIR/primary_iface" 2>/dev/null \
                 || ip -o link show | grep -v lo | awk -F': ' '{print $2; exit}')
@@ -3842,8 +3814,8 @@ flush() {
       ;;
   esac
 
-  unfunction _fl_head _fl_step _fl_ok _fl_info _fl_warn _fl_bad _fl_kv _fl_dns \
-             _fl_save _fl_restore _fl_status 2>/dev/null
+  unset -f _fl_head _fl_step _fl_ok _fl_info _fl_warn _fl_bad _fl_kv _fl_dns \
+           _fl_save _fl_restore _fl_status 2>/dev/null
 }
 
 
@@ -4118,14 +4090,13 @@ syscheck() {
     tput cup 0 0
     _syscheck_frame "$dir" "$rows" "$cols" "$mode" "$group" "$interval" "$hz" "$nrows"
     key=""
-    if [[ -n $ZSH_VERSION ]]; then read -rs -k 1 -t "$interval" key 2>/dev/null
-    else read -rsn1 -t "$interval" key; fi
+    read -rsn1 -t "$interval" key
     case $key in
       q|Q) break ;;
-      g)   (( group = 1 - group )) ;;
+      g)   group=$(( 1 - group )) ;;
       c)   [[ $mode == mem ]] && mode=cpu || mode=mem ;;
-      +|=) (( nrows++ )) ;;
-      -|_) (( nrows > 3 )) && (( nrows-- )) ;;
+      +|=) nrows=$(( nrows + 1 )) ;;
+      -|_) (( nrows > 3 )) && nrows=$(( nrows - 1 )) ;;
     esac
   done
   tput cnorm; tput rmcup; stty echo 2>/dev/null; rm -rf "$dir"; trap - INT
@@ -4137,10 +4108,7 @@ syscheck() {
 # ==============================================================================
 # pretty: auto-detect and pretty-print whatever comes in on stdin.
 # Usage:  ls -l | pretty     curl -s URL | pretty     pretty < file
-# Handles: JSON / NDJSON, XML, HTML, CSV, TSV, YAML, and plain text.
-# Optional helpers (used if installed): jq, xmllint, bat, python3.
 
-# pretty: see usage above. Pipe anything in and it is formatted.
 pretty() {
   if [[ "$1" == -h || "$1" == --help ]]; then
     _usage "pretty" "Auto-detect JSON, XML/HTML, CSV/TSV, YAML or text on stdin and pretty-print it." \
@@ -4152,24 +4120,22 @@ pretty() {
   fi
   local tmp first
   tmp=$(mktemp) || return 1
-  trap 'rm -f "$tmp"' RETURN
   cat > "$tmp"
-  [ -s "$tmp" ] || return 0
+  [ -s "$tmp" ] || { rm -f "$tmp"; return 0; }
 
   local color=""
   [ -t 1 ] && color=1
   have() { command -v "$1" >/dev/null 2>&1; }
 
-  # First non-whitespace character
   first=$(tr -d ' \t\r\n' < "$tmp" | head -c1)
 
-  # ---- JSON / NDJSON ----
+  # ---- JSON ----
   if [ "$first" = "{" ] || [ "$first" = "[" ]; then
     if have jq && jq -e . < "$tmp" >/dev/null 2>&1; then
       if [ -n "$color" ]; then jq -C . < "$tmp"; else jq . < "$tmp"; fi
-      return
+      rm -f "$tmp"; return
     elif have python3 && python3 -m json.tool < "$tmp" 2>/dev/null; then
-      return
+      rm -f "$tmp"; return
     fi
   fi
 
@@ -4177,15 +4143,15 @@ pretty() {
   if [ "$first" = "<" ]; then
     if grep -qiE '<!doctype html|<html' "$tmp"; then
       if have xmllint; then
-        xmllint --html --format "$tmp" 2>/dev/null && return
+        xmllint --html --format "$tmp" 2>/dev/null && { rm -f "$tmp"; return; }
       fi
     else
       if have xmllint; then
-        xmllint --format "$tmp" 2>/dev/null && return
+        xmllint --format "$tmp" 2>/dev/null && { rm -f "$tmp"; return; }
       fi
     fi
     if have python3; then
-      python3 -c 'import sys,xml.dom.minidom as m;print(m.parseString(sys.stdin.read()).toprettyxml(indent="  "))' < "$tmp" 2>/dev/null && return
+      python3 -c 'import sys,xml.dom.minidom as m;print(m.parseString(sys.stdin.read()).toprettyxml(indent="  "))' < "$tmp" 2>/dev/null && { rm -f "$tmp"; return; }
     fi
   fi
 
@@ -4197,14 +4163,14 @@ pretty() {
         END { exit !(c>0 && NR>=2 && !bad) }' "$tmp"; then
       if have column; then
         column -s "$delim" -t < "$tmp"
-        return
+        rm -f "$tmp"; return
       fi
     fi
   done
 
-  # ---- YAML-ish (key: value lines) ----
+  # ---- YAML-ish ----
   if grep -qE '^[[:space:]]*[A-Za-z_][A-Za-z0-9_.-]*:[[:space:]]' "$tmp" && have bat; then
-    bat --plain --language yaml --color=always < "$tmp" 2>/dev/null && return
+    bat --plain --language yaml --color=always < "$tmp" 2>/dev/null && { rm -f "$tmp"; return; }
   fi
 
   # ---- Fallback: plain text ----
@@ -4213,6 +4179,7 @@ pretty() {
   else
     cat "$tmp"
   fi
+  rm -f "$tmp"
 }
 
 
@@ -4221,20 +4188,20 @@ pretty() {
 #   (every entry is guarded, so a missing tool never prints an error at startup)
 # ==============================================================================
 
-path=($HOME/.local/share/gem/ruby/3.4.0/bin $path)
-[[ -x /home/linuxbrew/.linuxbrew/bin/brew ]] && eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv zsh)"
+export PATH="$HOME/.local/share/gem/ruby/3.4.0/bin:$PATH"
+[[ -x /home/linuxbrew/.linuxbrew/bin/brew ]] && eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv bash)"
 [[ -s $HOME/.bun/_bun ]]   && source "$HOME/.bun/_bun"
 [[ -f $HOME/.local/bin/env ]] && . "$HOME/.local/bin/env"
-path+=(/var/lib/snapd/snap/bin /usr/local/go/bin $HOME/go/bin $HOME/.config/.foundry/bin)
-path=($HOME/.opencode/bin $path)
+export PATH="$PATH:/var/lib/snapd/snap/bin:/usr/local/go/bin:$HOME/go/bin:$HOME/.config/.foundry/bin"
+export PATH="$HOME/.opencode/bin:$PATH"
 
 # --- nvm, lazy-loaded (nvm.sh alone costs 200-500 ms per shell) ---------------
 # The newest installed node is put on PATH so node/npm work immediately; the
 # real nvm only loads the first time you type `nvm`.
 export NVM_DIR="$HOME/.config/nvm"
-_nv=($NVM_DIR/versions/node/*(N/om[1]))
-(( $#_nv )) && path=($_nv[1]/bin $path)
-unset _nv
+_nv_latest=$(ls -d "$NVM_DIR"/versions/node/*/ 2>/dev/null | sort -V | tail -n1)
+[[ -n "$_nv_latest" ]] && export PATH="${_nv_latest%/}/bin:$PATH"
+unset _nv_latest
 nvm() {
   unset -f nvm
   [[ -s $NVM_DIR/nvm.sh ]] && . "$NVM_DIR/nvm.sh"
@@ -4268,12 +4235,10 @@ gofetch() {
   arg="${arg%/}"
 
   if [ "$list_versions" -eq 1 ]; then
-    # versions listing wants the bare path
     GOPROXY=https://proxy.golang.org GO111MODULE=on go list -m -versions "${arg%%@*}"
     return
   fi
 
-  # default to @latest if no version given
   case "$arg" in
     *@*) ;;
     *) arg="$arg@latest" ;;
@@ -4304,7 +4269,6 @@ toolv() {
   fi
   local name cmd entry
 
-  # "label|command" pairs
   local tools=(
     "python|python3 --version"
     "php|php --version"
@@ -4323,8 +4287,7 @@ toolv() {
     cmd="${entry#*|}"
 
     if command -v "${cmd%% *}" >/dev/null 2>&1; then
-      # java prints to stderr; 2>&1 captures it. head -n1 keeps it to one line.
-      printf "%-8s %s\n" "$name" "$(${=cmd} 2>&1 | head -n1)"
+      printf "%-8s %s\n" "$name" "$($cmd 2>&1 | head -n1)"
     else
       printf "%-8s %s\n" "$name" "not installed"
     fi
@@ -4395,92 +4358,18 @@ opm-get-uploads() {
 }
 
 
-# ---------- profx [-t seconds] [-l lang] <command...> ----------
-# One entry point for all profilers below. Flags go BEFORE the command.
-#   -t N      stop automatically after N seconds (default: run until Ctrl+C, press it once)
-#   -l LANG   force a language: node|go|py|php|java|rust|cpp
-# Auto-detected from the command: node, go, python*, php*, java.
-# Pre-built binaries: target/{release,debug}/ path -> rust, Go binary -> go, else -> cpp (perf).
-# Output: a report_<lang>_<timestamp>.txt in the current folder, plus the top lines on screen.
-# Start your load test as soon as the ">>> Profiling" line appears.
+# ==============================================================================
+# PROFILERS
+#   profx [-t seconds] [-l lang] <command...>
+#   One entry point for all profilers. Flags go BEFORE the command.
+#   Output: a report_<lang>_<timestamp>.txt in the current folder.
 #
-# The per-language helpers (_prof_node, _prof_go, _prof_py, _prof_php, _prof_java,
-# _prof_rust, _prof_cpp) are NOT defined in this file. Keep them in a separate file
-# and it is sourced here:
+#   The per-language helpers (_prof_node, _prof_go, _prof_py, _prof_php,
+#   _prof_java, _prof_rust, _prof_cpp) are NOT defined in this file. Keep them
+#   in a separate file, which is sourced here if present.
+# ==============================================================================
 
-[[ -f "$ZDOTDIR/profilers.zsh" ]] && source "$ZDOTDIR/profilers.zsh"
-
-# ---------- Node: _prof_node ----------
-# Install:  sudo pacman -S nodejs        # Arch
-#           sudo apt install nodejs      # Debian / Ubuntu
-#           sudo dnf install nodejs      # Fedora
-# Uses node's built-in --prof, nothing else needed.
-#   profx node server.js                          # until Ctrl+C
-#   profx -t 30 node server.js                    # 30s window
-#   profx node --env-file=.env server.js          # extra node flags/args work too
-#   profx -t 30 node --max-old-space-size=4096 server.js --port 3000
-
-# ---------- Go: _prof_go ----------
-# Install:  sudo pacman -S go | sudo apt install golang-go | sudo dnf install golang
-# Needs in your program:  import _ "net/http/pprof"  and an HTTP server on localhost:6060
-#   (or on $PPROF_PORT, see below). Also needs curl.
-#   profx go run main.go                          # until Ctrl+C
-#   profx -t 30 go run .                          # 30s window
-#   profx ./bottleneck-go                         # pre-built binary
-#   PPROF_PORT=6161 profx go run main.go          # if 6060 is taken (your code must listen on it too)
-# Output also keeps the raw profile (cpu_<ts>.pb.gz), open it with: go tool pprof -http=:8080 cpu_<ts>.pb.gz
-
-# ---------- Python: _prof_py ----------
-# Install:  sudo pacman -S python | sudo apt install python3 | sudo dnf install python3
-# Uses the built-in cProfile, nothing else needed. Report is sorted by self time (tottime).
-#   profx python server.py                        # until Ctrl+C
-#   profx -t 30 python3 server.py --port 8000     # 30s window, script args work
-#   profx ./venv/bin/python server.py             # use a venv's interpreter (packages come from the venv)
-# Wrappers like "uv run python" or "poetry run python" don't work, point at the venv's python directly.
-
-# ---------- PHP: _prof_php ----------
-# Install:  sudo pacman -S xdebug               # Arch
-#           sudo apt install php-xdebug         # Debian / Ubuntu (or php8.3-xdebug for a specific version)
-#           sudo dnf install php-pecl-xdebug    # Fedora
-# Xdebug must be loaded for the exact PHP binary you profile (check: php -m | grep -i xdebug).
-#   profx php -S localhost:5050 server.php        # until Ctrl+C
-#   profx -t 30 php -S localhost:5050 server.php  # 30s window (keep the load test shorter)
-#   profx php8.3 -S localhost:5050 server.php     # specific PHP binary
-# Raw cachegrind files are kept in prof_php_<ts>/ (open with kcachegrind / qcachegrind).
-
-# ---------- Java: _prof_java ----------
-# Install:  sudo pacman -S jdk-openjdk | sudo apt install default-jdk | sudo dnf install java-latest-openjdk-devel
-# Needs a JDK (not just a JRE), because the "jfr" tool ships with it. JDK 21+ gives the nicest report.
-#   profx java -jar app.jar                       # until Ctrl+C
-#   profx -t 30 java -jar app.jar --port 8080     # 30s window
-#   profx java Main.java                          # single-file source launch
-#   profx java -cp . Main
-
-# ---------- Rust: _prof_rust ----------
-# Install:  curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh     (or: sudo pacman -S rustup)
-# Build first:  cargo build --release     (profile the binary, "cargo run" is not accepted)
-# Needs the PROF_REPORT + pprof + ctrlc code in the app's main.rs (see bottleneck-rs):
-# the app writes the report itself when it receives Ctrl+C / SIGINT.
-#   profx ./target/release/myserver               # until Ctrl+C
-#   profx -t 30 ./target/release/myserver         # 30s window
-#   profx ./target/release/myserver --port 8080   # extra args work too
-# A binary copied outside target/ is detected as C++, so use: profx -l rust ./myserver
-
-# ---------- C / C++: _prof_cpp ----------
-# Install:  # Arch / Manjaro / EndeavourOS
-#           sudo pacman -S gcc perf
-#           # Debian
-#           sudo apt install g++ linux-perf
-#           # Ubuntu
-#           sudo apt install g++ linux-tools-generic linux-tools-$(uname -r)
-#           # Fedora
-#           sudo dnf install gcc-c++ perf
-# Build with symbols for readable output:  g++ -O2 -g -fno-omit-frame-pointer server.cpp -o server
-# If perf is blocked:  cat /proc/sys/kernel/perf_event_paranoid   (needs <= 1)
-#   sudo sysctl kernel.perf_event_paranoid=1
-#   profx ./server                                # until Ctrl+C
-#   profx -t 30 ./server --port 8080              # 30s window, extra args work
-# Run the built binary directly, not through make/cmake/gdb/valgrind (they are rejected).
+[[ -f "$HOME/.config/bash/profilers.bash" ]] && source "$HOME/.config/bash/profilers.bash"
 
 # profx [-t seconds] [-l lang] <command...>   profile a running program
 profx() {
@@ -4520,7 +4409,6 @@ profx() {
       php|php[0-9]*)             lang=php ;;
       java)                      lang=java ;;
       *)
-        # pre-built binary: Rust, Go or C/C++
         if [[ "$1" == */target/release/* || "$1" == */target/debug/* ]]; then
           lang=rust
         elif command -v go >/dev/null && go version -m "$1" >/dev/null 2>&1; then
@@ -4533,7 +4421,7 @@ profx() {
 
   case "$lang" in
     node|go|py|php|java|rust|cpp)
-      if ! (( $+functions[_prof_$lang] )); then
+      if ! declare -F "_prof_$lang" >/dev/null; then
         echo "profx: _prof_$lang is not defined. Source the file that holds the _prof_* helpers." >&2
         return 1
       fi
@@ -4541,4 +4429,3 @@ profx() {
     *) echo "Unknown language '$lang' (use node, go, py, php, java, rust or cpp)" >&2; return 1 ;;
   esac
 }
-
