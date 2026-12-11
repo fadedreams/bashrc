@@ -1186,7 +1186,12 @@ gitadd() {
       return 1
     fi
 
-    # reuse the shared agent (started in the SSH AGENT section) instead of spawning a new one
+    # ssh-add -l exits with 2 when it can't reach an agent
+    ssh-add -l > /dev/null 2>&1
+    if [[ $? -eq 2 ]]; then
+      eval "$(ssh-agent -s)" > /dev/null
+    fi
+
     ssh-add "$key" || return 1
   fi
 
@@ -1195,6 +1200,7 @@ gitadd() {
 
   gitme
 }
+
 
 # gitme   show the git identity in use
 gitme() {
