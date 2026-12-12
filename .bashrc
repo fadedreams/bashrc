@@ -1,14 +1,10 @@
-# ==============================================================================
-# ~/.bashrc  (converted from zsh)
-# ==============================================================================
-
 # --- General ------------------------------------------------------------------
 
 alias v="nvim"
 alias vi=vim
 alias py="python3"
 alias docker-compose="docker compose"
-alias reload='exec bash'         # clean restart instead of re-sourcing
+alias reload='exec bash'
 alias c='clear'
 
 # --- Safety (ask before overwriting / deleting) -------------------------------
@@ -18,17 +14,13 @@ alias cp='cp -i'
 alias mv='mv -i'
 alias mkdir='mkdir -pv'
 
-# _usage <name> <description> <example...>
-# Shared helper used by every function below. Defined first so it is always available.
+# --- Helper: usage text -------------------------------------------------------
+
 _usage() {
-  local name="$1" desc="$2"
-  shift 2
-  printf 'Usage:\n'
+  local name="$1" desc="$2"; shift 2
+  printf '%s - %s\n\nUsage:\n' "$name" "$desc"
   local line
-  for line in "$@"; do
-    printf '  %s\n' "$line"
-  done
-  printf '\n%s: %s\n' "$name" "$desc"
+  for line in "$@"; do printf '  %s\n' "$line"; done
 }
 
 # mkcd <dir>   create a directory (and parents) and cd into it
@@ -50,23 +42,19 @@ alias ...='cd ../..'
 alias ....='cd ../../..'
 
 alias mark='pwd > ~/.lastdir'
-alias jump='cd "$(cat ~/.lastdir 2>/dev/null || echo ~)"'
+alias jump='cd $(cat ~/.lastdir 2>/dev/null || echo ~)'
 
-# --- Listing files (the "ls family") ------------------------------------------
+# --- Listing files ------------------------------------------------------------
 
 alias ls='command ls --color=auto'
 alias l='command ls -CF --color=auto'
 
 # ll: detailed list with octal permissions and risky-permission highlighting.
-#   ll              # current directory
-#   ll somefile     # one file or directory
 ll() {
     local show_dir_itself=0 limit=0 sort_flag="" by_size=0 reverse=0 want_help=0 spec dir_totals=1
 
-    # Bare "ll" shows the usage examples.
     (( $# )) || want_help=1
 
-    # Options may come in any order, before the paths.
     while (( $# )); do
         if [[ "$1" == "-h" || "$1" == "--help" ]]; then
             want_help=1
@@ -137,8 +125,6 @@ ll() {
 
     (( $# )) || set -- .
 
-    # Split into "list as entries" and "list contents", so that files
-    # given together are sorted and limited as one group.
     local p
     local files=() dirs=() ls_opts=(-l)
     for p in "$@"; do
@@ -150,10 +136,8 @@ ll() {
     done
 
     [[ -n "$sort_flag" ]] && ls_opts+=("$sort_flag")
-    # Size order is done after directory totals are known, not by ls.
     (( reverse && ! by_size )) && ls_opts+=(-r)
 
-    # Each group is: marker, directory totals from du, then the ls lines.
     {
         if (( ${#files[@]} )); then
             printf '@group\n'
@@ -180,7 +164,6 @@ ll() {
             done
         fi
     } | awk -v color="$use_color" -v limit="$limit" -v by_size="$by_size" -v reverse="$reverse" '
-    # ---------- helpers ----------
     function c(code, s) {
         return color ? "\033[" code "m" s "\033[0m" : s
     }
@@ -191,7 +174,6 @@ ll() {
                (substr(t,3,1)~/[xst]/?1:0)
     }
 
-    # Returns number with unit; sets global sz_unit for coloring.
     function human(b, u,i,r) {
         split("B KB MB GB TB PB",u," ")
         i=1
@@ -217,8 +199,6 @@ ll() {
         return 0
     }
 
-    # Color a 3-char permission triplet. r=yellow, w=red, x=green, -=dim,
-    # s/S/t/T=magenta. For "other", w and x get loud (bold red).
     function permc(t, is_oth,   out,i,ch) {
         out=""
         for (i=1; i<=3; i++) {
@@ -238,17 +218,16 @@ ll() {
         if (ty=="l") return c("36", s)
         if (ty=="-") return c("90", s)
         if (ty=="b" || ty=="c") return c("1;33", s)
-        return c("35", s)   # pipes, sockets, etc.
+        return c("35", s)
     }
 
     function sizec(s, unit, is_dev) {
         if (is_dev)        return c("35", s)
-        if (unit<=2)       return c("32", s)     # B, KB
-        if (unit==3)       return c("33", s)     # MB
-        return c("1;31", s)                      # GB+
+        if (unit<=2)       return c("32", s)
+        if (unit==3)       return c("33", s)
+        return c("1;31", s)
     }
 
-    # Print one group, sorted by size if asked, up to the limit.
     function flush(   i,j,k,l) {
         if (by_size) {
             for (i=2; i<=n; i++) {
@@ -269,7 +248,6 @@ ll() {
         split("", du)
     }
 
-    # ---------- main ----------
     $0 == "@group" { flush(); next }
 
     /^@du / {
@@ -290,7 +268,6 @@ ll() {
         is_device=($5 ~ /,$/)
         offset=is_device ? 1 : 0
 
-        # Take the name as the rest of the line, keeping repeated spaces.
         name=$0
         for (i=1; i<=8+offset; i++) sub(/^[ \t]*[^ \t]+/, "", name)
         sub(/^ /, "", name)
@@ -299,7 +276,6 @@ ll() {
         if (ty=="d" && (name in du)) bytes=du[name]
         if (is_device) { sz=$5 $6; sz_unit=0 } else { sz=human(bytes) }
 
-        # No total for this folder: show "-" and keep it last in size order.
         if (ty=="d" && !(name in du)) {
             sz="-"; sz_unit=1
             bytes = reverse ? 1e18 : -1
@@ -319,29 +295,21 @@ ll() {
 
         risky=0
 
-        # World-writable file, or world-writable dir without sticky bit.
         if (ty!="l" && substr(p,9,1)=="w" && !(ty=="d" && substr(p,10,1)~/[tT]/)) risky=1
 
-        # setuid/setgid
         if (substr(p,4,1)~/[sS]/ || substr(p,7,1)~/[sS]/) risky=1
 
-        # Match on the file name only: drop any link target and directory part.
         lname=tolower(name)
         if (ty=="l") sub(/ -> .*/, "", lname)
         sub(/\/+$/, "", lname)
         sub(/.*\//, "", lname)
 
-        # Secret-looking file readable by group or others.
-        # (Symlink permissions are always rwx, so skip links.)
         if (ty!="l" && secret(lname) && (substr(p,5,1)=="r" || substr(p,8,1)=="r")) risky=1
 
-        # Private SSH keys should normally be 600 (or read-only 400).
         if (ty=="-" && lname ~ /^id_(rsa|dsa|ecdsa|ed25519)$/ && mode != "600" && mode != "400") risky=1
 
-        # Is it executable by anyone?
         is_exec = (ty=="-" && (substr(p,4,1)~/[xs]/ || substr(p,7,1)~/[xs]/ || substr(p,10,1)~/[xt]/))
 
-        # ----- format fields (pad first, then color) -----
         mode_fmt = sprintf("%-4s", mode)
         owner_fmt = sprintf("%-10s", $3)
         group_fmt = sprintf("%-10s", $4)
@@ -378,7 +346,7 @@ ll() {
     }'
 }
 
-# lsp: the old fancy "ls" (size-sorted, dirs first, risky perms in red).
+# lsp: size-sorted listing, dirs first
 lsp() {
     if [[ "$1" == -h || "$1" == --help ]]; then
         _usage "lsp" "Like ll, but sorted by size (largest first), directories listed first." \
@@ -406,7 +374,6 @@ lb() {
     command ls -lAhS "$@" | awk 'NR>1 {p=$1; name=$9; for(i=10;i<=NF;i++) name=name " " $i; line=sprintf("%-4s %s %s %s  %-10s %-10s %-7s %-12s %s", substr(p,1,1), substr(p,2,3), substr(p,5,3), substr(p,8,3), $3, $4, $5, sprintf("%s %2s %5s",$6,$7,$8), name); if (substr(p,1,1)=="d") d[++nd]=line; else f[++nf]=line} END {for(i=1;i<=nd;i++) print d[i]; for(i=1;i<=nf;i++) print f[i]}'
 }
 
-# list by modification time / size / directories / hidden / files / symlinks / executables
 alias lm='command ls --color=auto -lhtA'
 alias lss='command ls --color=auto -lhSA'
 alias ld='command ls --color=auto -d .[!.]*/ */ 2>/dev/null'
@@ -451,7 +418,6 @@ alias dsa='docker stop -t 0 $(docker ps -q)'
 alias dps='docker ps --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"'
 alias dlogs='docker logs -f'
 
-# docker_login [username]   log in to Docker Hub
 docker_login() {
   if [[ "$1" == -h || "$1" == --help ]]; then
     _usage "docker_login" "Log in to Docker Hub. Defaults to fadedreams7." \
@@ -463,7 +429,6 @@ docker_login() {
   docker login -u "${1:-fadedreams7}"
 }
 
-# docker_me   print the Docker Hub user you are logged in as
 docker_me() {
   if [[ "$1" == -h || "$1" == --help ]]; then
     _usage "docker_me" "Show the Docker Hub username stored in your credentials." \
@@ -478,13 +443,11 @@ docker_me() {
   if [ -n "$helper" ]; then
     echo "$registry" | "docker-credential-$helper" get 2>/dev/null | jq -r '.Username // "not logged in"'
   else
-    # no credential helper: creds are stored base64-encoded in config.json
     jq -r --arg r "$registry" '.auths[$r].auth // empty' ~/.docker/config.json 2>/dev/null \
       | base64 -d 2>/dev/null | cut -d: -f1
   fi
 }
 
-# dka   kill all running containers (no graceful stop)
 dka() {
   if [[ "$1" == -h || "$1" == --help ]]; then
     _usage "dka" "Force-kill every running container (no graceful stop)." \
@@ -492,12 +455,11 @@ dka() {
       "dka  # kill everything running"
     return 0
   fi
-  local c
+  local -a c
   mapfile -t c < <(docker ps -q)
   (( ${#c[@]} )) && docker kill "${c[@]}"
 }
 
-# dda   remove ALL containers, images and volumes (asks first)
 dda() {
   if [[ "$1" == -h || "$1" == --help ]]; then
     _usage "dda" "DESTRUCTIVE: remove ALL containers, images and volumes after a y/N prompt." \
@@ -506,10 +468,9 @@ dda() {
     return 0
   fi
   local ans
-  read -r -n1 -p "Remove ALL containers, images and volumes? [y/N] " ans
-  echo
-  [[ "$ans" == [yY] ]] || return 1
-  local c i
+  read -r -p "Remove ALL containers, images and volumes? [y/N] " ans || { echo; return 1; }
+  [[ "$ans" =~ ^[Yy]$ ]] || { echo "Cancelled."; return 1; }
+  local -a c i
   mapfile -t c < <(docker ps -aq)
   mapfile -t i < <(docker images -aq)
   (( ${#c[@]} )) && docker rm -f "${c[@]}"
@@ -527,11 +488,10 @@ alias ping='ping -c 5'
 
 # --- Misc ---------------------------------------------------------------------
 
-alias path='echo -e "${PATH//:/\\n}"'
+alias path='echo -e ${PATH//:/\\n}'
 alias now='date +"%Y-%m-%d %T %Z (UTC%:z)"'
 alias nowunix='date +%s'
 
-# nowcountry <country|city|Region/City>   time in another place
 nowcountry() {
   if [[ "$1" == -h || "$1" == --help ]]; then
     _usage "nowcountry" "Print the current time in another place. No argument shows a short list." \
@@ -557,7 +517,7 @@ nowcountry() {
     [australia]=Australia/Sydney                     ["new zealand"]=Pacific/Auckland
   )
 
-  _nowcountry_one() {   # label zone
+  _nowcountry_one() {
     printf '%-16s %s\n' "$1" "$(TZ="$2" date +"%Y-%m-%d %H:%M:%S %Z (UTC%:z)")"
   }
 
@@ -573,7 +533,7 @@ nowcountry() {
 
   local query="${*,,}" zone
   zone="${zones[$query]}"
-  [[ -z $zone ]] && zone="$*"        # allow raw IANA names like Europe/Paris
+  [[ -z $zone ]] && zone="$*"
 
   if [[ -e /usr/share/zoneinfo/$zone ]]; then
     _nowcountry_one "$*" "$zone"
@@ -589,18 +549,8 @@ alias serve='python3 -m http.server 8000'
 alias cwd='pwd | tr -d "\n" | xclip -selection clipboard && echo "PWD copied: $(pwd)"'
 alias clast='fc -ln -1 | tr -d "\n" | xclip -selection clipboard && echo "Last command copied."'
 
-
 # ==============================================================================
-# I/O MONITOR: network & disk helpers for performance testing
-#   Pure shell + awk, reads /proc directly (no sysstat needed).
-#
-#   net_io [iface] [interval=1] [count=0]      live network throughput/errors (count 0 = forever)
-#   disk_io [device] [interval=1] [count=0]    live disk IOPS/throughput/await/queue/util
-#   net_retrans [interval=1] [count=0]         TCP retransmit rate
-#   sys_io_log [file] [iface] [dev] [interval] CSV log to correlate with test results
-#   io_top_procs                               which processes are doing the I/O
-#   io_snapshot [seconds=5]                    quick combined report
-#   Ctrl+C stops any loop.
+# I/O MONITOR
 # ==============================================================================
 
 _default_iface() {
@@ -617,14 +567,11 @@ _default_disk() {
   echo "$d"
 }
 
-# rx_bytes rx_pkts rx_errs rx_drop tx_bytes tx_pkts tx_errs tx_drop
 _net_snap()  { awk -v i="$1" '{sub(/:/," ")} $1==i {print $2,$3,$4,$5,$10,$11,$12,$13}' /proc/net/dev; }
-# reads sect_read ms_read writes sect_written ms_write io_ticks weighted_ms
 _disk_snap() { awk -v d="$1" '$3==d {print $4,$6,$7,$8,$10,$11,$13,$14}' /proc/diskstats; }
-# retrans_segs out_segs
 _tcp_snap()  { awk '/^Tcp:/ { if(!h){for(i=1;i<=NF;i++)n[$i]=i; h=1} else {print $n["RetransSegs"], $n["OutSegs"]} }' /proc/net/snmp; }
 
-_net_calc() {  # prev cur interval -> rx_Mbps tx_Mbps rx_pps tx_pps errs drops
+_net_calc() {
   awk -v p="$1" -v c="$2" -v t="$3" 'BEGIN{
     split(p,a," "); split(c,b," ");
     printf "%.2f %.2f %.0f %.0f %d %d",
@@ -633,7 +580,7 @@ _net_calc() {  # prev cur interval -> rx_Mbps tx_Mbps rx_pps tx_pps errs drops
       (b[3]-a[3])+(b[7]-a[7]), (b[4]-a[4])+(b[8]-a[8]) }'
 }
 
-_disk_calc() {  # prev cur interval -> r/s w/s rMB/s wMB/s await aqu-sz util%
+_disk_calc() {
   awk -v p="$1" -v c="$2" -v t="$3" 'BEGIN{
     split(p,a," "); split(c,b," ");
     dr=b[1]-a[1]; dw=b[4]-a[4]; ios=dr+dw;
@@ -644,7 +591,6 @@ _disk_calc() {  # prev cur interval -> r/s w/s rMB/s wMB/s await aqu-sz util%
       await, (b[8]-a[8])/(t*1000), util }'
 }
 
-# net_io [iface] [interval=1] [count=0]
 net_io() {
   if [[ "$1" == -h || "$1" == --help ]]; then
     _usage "net_io" "Live RX/TX throughput, packets/s, errors and drops. Count 0 = until Ctrl+C." \
@@ -667,7 +613,6 @@ net_io() {
   done
 }
 
-# disk_io [device] [interval=1] [count=0]
 disk_io() {
   if [[ "$1" == -h || "$1" == --help ]]; then
     _usage "disk_io" "Live IOPS, MB/s, await, queue size and utilisation. Count 0 = until Ctrl+C." \
@@ -691,7 +636,6 @@ disk_io() {
   done
 }
 
-# net_retrans [interval=1] [count=0]
 net_retrans() {
   if [[ "$1" == -h || "$1" == --help ]]; then
     _usage "net_retrans" "Live TCP retransmit rate and percentage of segments retransmitted." \
@@ -715,9 +659,6 @@ net_retrans() {
   done
 }
 
-# sys_io_log [file] [iface] [dev] [interval]
-#   Run in background during a load test, then plot next to response times.
-#   sys_io_log io.csv & ; ...run test... ; kill %1
 sys_io_log() {
   if [[ "$1" == -h || "$1" == --help ]]; then
     _usage "sys_io_log" "Write network + disk metrics to a CSV every interval until you stop it." \
@@ -740,8 +681,6 @@ sys_io_log() {
   done
 }
 
-# io_top_procs
-#   Shows which processes are doing disk and network I/O (needs pidstat/iotop, nethogs).
 io_top_procs() {
   if [[ "$1" == -h || "$1" == --help ]]; then
     _usage "io_top_procs" "List the top processes by disk I/O (pidstat or iotop) and network (nethogs)." \
@@ -763,8 +702,6 @@ io_top_procs() {
   fi
 }
 
-# io_snapshot [seconds=5]
-#   Quick combined network + TCP retransmit + disk report.
 io_snapshot() {
   if [[ "$1" == -h || "$1" == --help ]]; then
     _usage "io_snapshot" "Print network, TCP retransmit and disk stats for N seconds." \
@@ -779,12 +716,10 @@ io_snapshot() {
   echo; echo "### Disk ###";     disk_io "" 1 "$secs"
 }
 
-
 # ==============================================================================
 # UTILITIES
 # ==============================================================================
 
-# extract [-d DIR] [-l] [-f] ARCHIVE...
 extract() {
   if [ -f "$1" ]; then
     echo "==> $1"
@@ -809,7 +744,6 @@ extract() {
   fi
 }
 
-# try [delay] <command>   retry a command until it succeeds
 try() {
   local delay=5
   if [[ $1 =~ ^[0-9]+$ ]]; then
@@ -826,7 +760,6 @@ try() {
 # FILE PERMISSIONS & GROUPS
 # ==============================================================================
 
-# chp <file|dir>... <u|g|o|a combo> <perms>
 chp() {
     if (( $# == 0 )) || [[ "$1" == -h || "$1" == --help ]]; then
         _usage "chp" "Set permissions for owner (u), group (g), others (o) or all (a)." \
@@ -845,9 +778,8 @@ chp() {
         return 1
     fi
 
-    local args=("$@")
-    local who="${args[-2]}" perms="${args[-1]}"
-    local files=("${args[@]:0:$#-2}")
+    local who="${@: -2:1}" perms="${@: -1}"
+    local files=("${@:1:$(($# - 2))}")
     local re_who='^[ugoa]+$'
     local re_perms='^([r-][w-][x-]|[rwx]+|-)$'
 
@@ -859,8 +791,7 @@ chp() {
     chmod "${who}=${perms}" -- "${files[@]}"
 }
 
-# --- helpers -----------------------------------------------------------------
-_chmod_rwx() {  # $1 = octal digit, $2 = special flag letter (s|t) or empty
+_chmod_rwx() {
   local d=$1 sp=$2 out=""
   if (( d & 4 )); then out+="${CG}r${Z}"; else out+="${CD}-${Z}"; fi
   if (( d & 2 )); then out+="${CY}w${Z}"; else out+="${CD}-${Z}"; fi
@@ -880,7 +811,7 @@ _chmod_rwx() {  # $1 = octal digit, $2 = special flag letter (s|t) or empty
   printf '%s' "$out"
 }
 
-_chmod_desc() {  # $1 = octal digit, $2 = file|directory
+_chmod_desc() {
   local d=$1 kind=$2 rd wr ex res=""
   if [[ $kind == directory ]]; then
     rd="list names"; wr="create/delete/rename entries"; ex="enter (cd/access items)"
@@ -893,7 +824,7 @@ _chmod_desc() {  # $1 = octal digit, $2 = file|directory
   printf '%s' "${res:-${CD}no access${Z}}"
 }
 
-_chmod_path_info() {  # prints "<octal> <owner>:<group>" for a path
+_chmod_path_info() {
   local p=$1 out
   if command -v stat >/dev/null 2>&1; then
     out=$(stat -c '%a %U:%G' -- "$p" 2>/dev/null) \
@@ -901,7 +832,6 @@ _chmod_path_info() {  # prints "<octal> <owner>:<group>" for a path
     [[ -n $out ]] && { printf '%s\n' "$out"; return 0; }
   fi
 
-  # Fallback: derive the mode from `ls -ld`
   local perms links owner group rest i r w x v oct="" sp=0
   read -r perms links owner group rest <<<"$(command ls -ld -- "$p")" || return 1
   [[ -n $perms ]] || return 1
@@ -923,7 +853,6 @@ _chmod_path_info() {  # prints "<octal> <owner>:<group>" for a path
   printf '%s%s %s:%s\n' "$sp" "$oct" "$owner" "$group"
 }
 
-# chmod_explain <octal-mode | path>
 chmod_explain() {
   local arg=$1 mode target="" kind=file info own=""
   local s u g o suid sgid sticky us gs ts sym tc
@@ -954,7 +883,6 @@ chmod_explain() {
   fi
   while (( ${#mode} < 4 )); do mode=0$mode; done
 
-  # colors
   if [[ ${EXPLAIN_CHMOD_COLOR:-} == always || ( -t 1 && -z ${NO_COLOR:-} ) ]]; then
     CG=$'\e[32m'; CY=$'\e[33m'; CR=$'\e[31m'; CM=$'\e[35m'
     CC=$'\e[36m'; CD=$'\e[2m';  B=$'\e[1m';   Z=$'\e[0m'
@@ -970,7 +898,6 @@ chmod_explain() {
   sym="$(_chmod_rwx "$u" "$us")$(_chmod_rwx "$g" "$gs")$(_chmod_rwx "$o" "$ts")"
   tc=-; [[ $kind == directory ]] && tc="${B}${CC}d${Z}"
 
-  # header
   if [[ -n $target ]]; then
     printf '%s%s%s  (%s%s%s, owner %s%s%s)\n' \
       "$B" "$target" "$Z" "$CC" "$kind" "$Z" "$CM" "$own" "$Z"
@@ -980,7 +907,6 @@ chmod_explain() {
   printf '  %sgroup:        %s %s%s%s  %s\n'  "$B$CC" "$Z" "$B" "$g" "$Z" "$(_chmod_desc "$g" "$kind")"
   printf '  %sother:        %s %s%s%s  %s\n'  "$B$CC" "$Z" "$B" "$o" "$Z" "$(_chmod_desc "$o" "$kind")"
 
-  # special bits
   printf '%sSpecial bits:%s\n' "$B" "$Z"
   if (( ! s )); then
     printf '  %snone%s\n' "$CD" "$Z"
@@ -1008,7 +934,6 @@ chmod_explain() {
     fi
   fi
 
-  # risk analysis
   if [[ $kind == file ]]; then
     if (( suid )); then
       if (( o & 1 )); then
@@ -1044,8 +969,6 @@ chmod_explain() {
   fi
 }
 
-# setg <file|dir>... <group> [perms]
-#   Add a group (via ACL) to files/folders. Default perms: rwx.
 setg() {
     if (( $# < 2 )) || [[ "$1" == -h || "$1" == --help ]]; then
         _usage "setg" "Add a group to files or folders via ACL. Default perms: rwx." \
@@ -1056,18 +979,18 @@ setg() {
         return 1
     fi
     local perms="rwx" group re='^([r-][w-][x-]|[rwx]+)$'
-    local args=("$@")
-    if (( $# >= 3 )) && [[ "${args[-1]}" =~ $re ]]; then
+    local -a args=("$@")
+    if (( ${#args[@]} >= 3 )) && [[ "${args[-1]}" =~ $re ]]; then
         perms="${args[-1]}"
-        args=("${args[@]:0:$#-1}")
+        unset 'args[-1]'
     fi
     group="${args[-1]}"
-    local files=("${args[@]:0:${#args[@]}-1}")
+    unset 'args[-1]'
+    local -a files=("${args[@]}")
     setfacl -m "g:${group}:${perms}" -- "${files[@]}" 2>/dev/null \
         || sudo setfacl -m "g:${group}:${perms}" -- "${files[@]}"
 }
 
-# rmg <file|dir>... <group>   remove a group's ACL entry
 rmg() {
     if (( $# < 2 )) || [[ "$1" == -h || "$1" == --help ]]; then
         _usage "rmg" "Remove a group's ACL entry from files or folders." \
@@ -1076,14 +999,12 @@ rmg() {
           "rmg a.txt b.txt devs    # from two files"
         return 1
     fi
-    local args=("$@")
-    local group="${args[-1]}"
-    local files=("${args[@]:0:${#args[@]}-1}")
+    local group="${@: -1}"
+    local -a files=("${@:1:$(($# - 1))}")
     setfacl -x "g:${group}" -- "${files[@]}" 2>/dev/null \
         || sudo setfacl -x "g:${group}" -- "${files[@]}"
 }
 
-# lg <file|dir>...   show the ACL group entries on paths
 lg() {
     if (( $# == 0 )) || [[ "$1" == -h || "$1" == --help ]]; then
         _usage "lg" "Show the ACL group entries on paths." \
@@ -1095,7 +1016,6 @@ lg() {
     getfacl --omit-header --absolute-names -- "$@" | command grep -E '^(# file|group)'
 }
 
-# lga   list all groups on the system (sorted)
 lga() {
     if [[ "$1" == -h || "$1" == --help ]]; then
         _usage "lga" "List every group on the system, sorted." \
@@ -1111,12 +1031,10 @@ lga() {
     fi
 }
 
-
 # ==============================================================================
 # GIT HELPERS
 # ==============================================================================
 
-# gitroot   cd to the top of the current git repository
 gitroot() {
   if [[ "$1" == -h || "$1" == --help ]]; then
     _usage "gitroot" "Change to the top-level directory of the current git repo." \
@@ -1132,7 +1050,6 @@ gitroot() {
   cd "$root"
 }
 
-# gittest   load the ~/.ssh/fd key and test GitHub SSH login
 gittest() {
   if [[ "$1" == -h || "$1" == --help ]]; then
     _usage "gittest" "Load ~/.ssh/fd into the agent and check the GitHub SSH connection." \
@@ -1144,7 +1061,6 @@ gittest() {
   ssh -T git@github.com
 }
 
-# gitadd [KEY_PATH | -ssh_private KEY_PATH] [-name NAME] [-email EMAIL]
 gitadd() {
   local key="" arg_name="fadedreams" arg_email="fadedreams7@gmail.com"
 
@@ -1186,7 +1102,6 @@ gitadd() {
       return 1
     fi
 
-    # ssh-add -l exits with 2 when it can't reach an agent
     ssh-add -l > /dev/null 2>&1
     if [[ $? -eq 2 ]]; then
       eval "$(ssh-agent -s)" > /dev/null
@@ -1201,8 +1116,6 @@ gitadd() {
   gitme
 }
 
-
-# gitme   show the git identity in use
 gitme() {
   if [[ "$1" == -h || "$1" == --help ]]; then
     _usage "gitme" "Show the git user.name and user.email currently configured." \
@@ -1224,7 +1137,6 @@ gitme() {
   echo "Source: $(git config --show-origin --get user.email | cut -f1)"
 }
 
-# gitssh [https-url | remote]   convert an HTTPS git URL to SSH form
 gitssh() {
   if [[ "$1" == -h || "$1" == --help ]]; then
     _usage "gitssh" "Convert an HTTPS git URL to SSH (git@host:path), or convert a remote in this repo." \
@@ -1256,7 +1168,6 @@ gitssh() {
   git remote set-url "$remote" "$new" && echo "$remote: $url -> $new"
 }
 
-# gitset <https-or-ssh-url>   set the origin remote
 gitset() {
   local url="$1" new
 
@@ -1284,170 +1195,58 @@ gitset() {
   fi && echo "origin -> $new"
 }
 
-# scan_leaks   scan staged git changes for secrets before committing
 scan_leaks() {
   if [[ "$1" == -h || "$1" == --help ]]; then
     _usage "scan_leaks" "Scan only the STAGED changes for secrets (gitleaks if installed, else built-in checks)." \
       "scan_leaks" \
-      "git add -A && scan_leaks" \
-      "git add app.py && scan_leaks"
+      "git add -A && scan_leaks"
     return 0
   fi
-
-  local repo diff_file findings_file
-  local gitleaks_status=0
 
   git rev-parse --is-inside-work-tree >/dev/null 2>&1 || {
-    echo "scan_leaks: not inside a Git repository" >&2
-    return 2
-  }
-
+    echo "scan_leaks: not inside a Git repository" >&2; return 2; }
   if git diff --cached --quiet; then
-    echo "scan_leaks: no staged changes"
-    return 0
+    echo "scan_leaks: no staged changes"; return 0
   fi
 
-  repo="$(git rev-parse --show-toplevel)" || return 2
-  diff_file="$(mktemp "${TMPDIR:-/tmp}/secret-scan.XXXXXX")" || return 2
-  findings_file="$(mktemp "${TMPDIR:-/tmp}/secret-findings.XXXXXX")" || {
-    rm -f "$diff_file"
-    return 2
-  }
-
-  trap 'rm -f "$diff_file" "${diff_file}.added" "$findings_file"' RETURN
-
-  git -C "$repo" diff --cached \
-    --no-ext-diff \
-    --unified=0 \
-    --diff-filter=ACMR \
-    -- . \
-    ':(exclude)*.lock' \
-    ':(exclude)package-lock.json' \
-    ':(exclude)yarn.lock' \
-    ':(exclude)pnpm-lock.yaml' \
-    > "$diff_file" || return 2
-
-  echo "Scanning staged changes for secrets..."
-
-  # Prefer gitleaks. Commands cover current and older gitleaks releases.
   if command -v gitleaks >/dev/null 2>&1; then
-    if gitleaks git --help >/dev/null 2>&1; then
-      gitleaks git "$repo" \
-        --pre-commit \
-        --staged \
-        --redact \
-        --no-banner || gitleaks_status=$?
-    else
-      (
-        cd "$repo" || exit 2
-        gitleaks protect \
-          --staged \
-          --redact \
-          --no-banner
-      ) || gitleaks_status=$?
-    fi
-
-    if (( gitleaks_status != 0 )); then
-      echo >&2
-      echo "BLOCKED: gitleaks found a potential secret." >&2
-      echo "Remove the secret, rotate it if exposed, then stage the safe version." >&2
-      return 1
-    fi
+    echo "Scanning staged changes with gitleaks..."
+    local -a gl=(gitleaks protect --staged --redact --no-banner)
+    gitleaks git --help >/dev/null 2>&1 && gl=(gitleaks git --pre-commit --staged --redact --no-banner)
+    "${gl[@]}" || { echo "BLOCKED: gitleaks found a potential secret." >&2; return 1; }
   else
-    echo "gitleaks not found; using built-in fallback checks."
+    echo "gitleaks not found; using built-in checks."
   fi
 
-  # Extract only newly added lines. Exclude diff headers such as +++ b/file.
-  sed -n '/^+/{
-    /^\+\+\+ /d
-    s/^+//
-    p
-  }' "$diff_file" > "${diff_file}.added"
+  local added names pat hit=0
+  added=$(git diff --cached --no-ext-diff --unified=0 --diff-filter=ACMR -- . \
+    ':(exclude)*.lock' ':(exclude)package-lock.json' ':(exclude)yarn.lock' ':(exclude)pnpm-lock.yaml' \
+    | grep '^+' | grep -v '^+++ ' | sed 's/^+//')
 
-  # Sensitive filenames added or modified.
-  git -C "$repo" diff --cached --name-only --diff-filter=ACMR |
-    grep -Ein \
-      '(^|/)(\.env($|\.)|\.npmrc$|\.pypirc$|\.netrc$|credentials$|credentials\.json$|service[-_]?account.*\.json$|id_(rsa|dsa|ecdsa|ed25519)$|.*\.(pem|p12|pfx|key|keystore|jks)$)' \
-      >> "$findings_file" 2>/dev/null
+  names=$(git diff --cached --name-only --diff-filter=ACMR | grep -Ei \
+    '(^|/)(\.env($|\.)|\.npmrc$|\.pypirc$|\.netrc$|credentials(\.json)?$|id_(rsa|dsa|ecdsa|ed25519)$|.*\.(pem|p12|pfx|key|keystore|jks)$)')
 
-  # Known secret formats and suspicious assignments.
-  grep -Ein \
-    '-----BEGIN ([A-Z0-9 ]+ )?PRIVATE KEY-----|AKIA[0-9A-Z]{16}|ASIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|gh[pousr]_[A-Za-z0-9]{30,255}|github_pat_[A-Za-z0-9_]{50,255}|glpat-[A-Za-z0-9_-]{20,255}|xox[baprs]-[A-Za-z0-9-]{10,255}|sk-(live|test)-[A-Za-z0-9]{16,255}|sk_live_[A-Za-z0-9]{16,255}|rk_live_[A-Za-z0-9]{16,255}|ya29\.[A-Za-z0-9_-]{20,255}|eyJ[a-zA-Z0-9_-]{10,}\.eyJ[a-zA-Z0-9_-]{10,}\.[a-zA-Z0-9_-]{10,}|(password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|client[_-]?secret|private[_-]?key)[[:space:]]*[:=][[:space:]]*["'\'']?[^"'\''[:space:]]{8,}' \
-    "${diff_file}.added" >> "$findings_file" 2>/dev/null
+  pat='-----BEGIN ([A-Z0-9 ]+ )?PRIVATE KEY-----|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|gh[pousr]_[A-Za-z0-9]{30,255}|github_pat_[A-Za-z0-9_]{50,255}|glpat-[A-Za-z0-9_-]{20,255}|xox[baprs]-[A-Za-z0-9-]{10,255}|sk_live_[A-Za-z0-9]{16,255}|(password|passwd|secret|token|api[_-]?key|private[_-]?key)[[:space:]]*[:=][[:space:]]*["'\'']?[^"'\''[:space:]]{8,}'
+  if printf '%s\n' "$added" | grep -Eqi "$pat"; then hit=1; fi
 
-  # Detect long, high-entropy strings when Python 3 is available.
-  if command -v python3 >/dev/null 2>&1; then
-    python3 - "${diff_file}.added" >> "$findings_file" <<'PY'
-import math
-import re
-import sys
-
-path = sys.argv[1]
-candidate = re.compile(r'(?<![A-Za-z0-9+/=_-])([A-Za-z0-9+/=_-]{32,})(?![A-Za-z0-9+/=_-])')
-ignored = re.compile(
-    r'^(?:[0-9a-f]{32,64}|[A-Z_]{32,}|[a-z-]{32,}|[A-Za-z0-9_-]+\.(?:js|css|map))$'
-)
-
-def entropy(value):
-    counts = {}
-    for char in value:
-        counts[char] = counts.get(char, 0) + 1
-    length = len(value)
-    return -sum(
-        (count / length) * math.log2(count / length)
-        for count in counts.values()
-    )
-
-with open(path, encoding="utf-8", errors="replace") as source:
-    for line_number, line in enumerate(source, 1):
-        for match in candidate.finditer(line):
-            value = match.group(1)
-
-            if ignored.match(value):
-                continue
-
-            score = entropy(value)
-            threshold = 4.3 if len(value) < 64 else 4.0
-
-            if score >= threshold:
-                preview = value[:6] + "…" + value[-4:]
-                print(
-                    f"{line_number}: possible high-entropy secret "
-                    f"({len(value)} chars, entropy {score:.2f}): {preview}"
-                )
-PY
-  fi
-
-  rm -f "${diff_file}.added"
-
-  if [[ -s "$findings_file" ]]; then
-    echo >&2
+  if [[ -n "$names" || $hit -eq 1 ]]; then
     echo "BLOCKED: potential secrets found in staged changes:" >&2
-    echo >&2
-    sed 's/^/  /' "$findings_file" >&2
-    echo >&2
-    echo "Review with: git diff --cached" >&2
-    echo "Unstage with: git restore --staged <file>" >&2
+    if [[ -n "$names" ]]; then
+      echo "  sensitive file(s):" >&2
+      sed 's/^/    /' <<< "$names" >&2
+    fi
+    (( hit )) && echo "  added lines match a secret pattern (content not shown)" >&2
+    echo "Review: git diff --cached    Unstage: git restore --staged <file>" >&2
     echo "If a real credential was exposed, rotate it immediately." >&2
     return 1
   fi
 
   echo "Secret scan passed."
-  return 0
 }
-
 
 # ==============================================================================
 # CLIPBOARD: clip / clip_show
-#    Works in bash. Handles macOS, SSH (OSC 52), xclip, xsel, wl-copy.
-#
-#      clip <file>                 copy a file's contents
-#      clip <command> [args...]    run a command and copy its output
-#      <cmd> | clip                copy piped output
-#      clip_show ...               same, but also prints to the terminal
 # ==============================================================================
-
-# --- Progress helpers (draw on stderr, only when it's a terminal) --------------
 
 _clip_spinner() {
     [ -t 2 ] || return 0
@@ -1474,7 +1273,6 @@ _clip_progress_clear() {
     printf '\r\033[K' >&2
 }
 
-# Stream a file to stdout in chunks, drawing the bar unless quiet.
 _clip_stream() {
     local f=$1 total=$2 q=$3 chunk=65535 off=0 i=0 cur
     while [ "$off" -lt "$total" ]; do
@@ -1487,7 +1285,6 @@ _clip_stream() {
     done
 }
 
-# --- Low-level: send a file's exact bytes to the right clipboard ---------------
 _clip_send_file() {
     local f=$1 q=$2 total rc=0 b64="" chunk=65535 off=0 i=0 cur
     total=$(wc -c <"$f" | tr -d ' ')
@@ -1525,7 +1322,6 @@ _clip_send_file() {
     return $rc
 }
 
-# --- clip: copy silently with progress (nothing printed to the terminal) -------
 clip() {
     if [[ "$1" == -h || "$1" == --help ]]; then
         _usage "clip" "Copy to the clipboard silently (with a progress indicator on a terminal)." \
@@ -1536,9 +1332,7 @@ clip() {
         return 0
     fi
     local tmp line n=0 interrupted=0 last=$SECONDS rc=0 size pid i=0
-    local is_file=0 had_monitor=0
 
-    # ---- Piped input (streaming-friendly) ----
     if [ $# -eq 0 ]; then
         if [ -t 0 ]; then
             _usage "clip" "Copy to the clipboard." \
@@ -1580,7 +1374,7 @@ clip() {
         return $rc
     fi
 
-    # ---- Decide: file or command ----
+    local is_file=0
     if [ $# -eq 1 ] && [ -f "$1" ] && [ -r "$1" ]; then
         is_file=1
     elif [ $# -gt 1 ] && [ -e "$1" ]; then
@@ -1589,7 +1383,6 @@ clip() {
         return 1
     fi
 
-    # ---- File mode ----
     if [ "$is_file" -eq 1 ]; then
         _clip_send_file "$1"
         rc=$?
@@ -1601,10 +1394,9 @@ clip() {
         return 0
     fi
 
-    # ---- Command mode (streaming-friendly) ----
     tmp=$(mktemp) || return 1
-
     case $- in *m*) had_monitor=1; set +m ;; esac
+    had_monitor=${had_monitor:-0}
 
     trap 'interrupted=1' INT
     { "$@" >"$tmp" 2>&1 & } 2>/dev/null
@@ -1653,7 +1445,6 @@ clip() {
     return $rc
 }
 
-# --- clip_show: like clip, but also prints the content to the terminal ---------
 clip_show() {
     if [[ "$1" == -h || "$1" == --help ]]; then
         _usage "clip_show" "Like clip, but also prints the content to the terminal." \
@@ -1665,7 +1456,6 @@ clip_show() {
     fi
     local tmp line n=0 interrupted=0 last=$SECONDS rc=0 size rcf
 
-    # ---- Piped input: print each line live, copy as it arrives ----
     if [ $# -eq 0 ]; then
         if [ -t 0 ]; then
             _usage "clip_show" "Show and copy to the clipboard." \
@@ -1677,8 +1467,8 @@ clip_show() {
         trap 'interrupted=1' INT
 
         while [ "$interrupted" -eq 0 ] && { IFS= read -r line || [ -n "$line" ]; }; do
-            printf '%s\n' "$line"          # show in terminal
-            printf '%s\n' "$line" >&3      # save for clipboard
+            printf '%s\n' "$line"
+            printf '%s\n' "$line" >&3
             n=$((n + 1))
             if [ $((SECONDS - last)) -ge 2 ]; then
                 _clip_send_file "$tmp" quiet
@@ -1704,7 +1494,6 @@ clip_show() {
         return $rc
     fi
 
-    # ---- File mode: show the file, then copy it ----
     if [ $# -eq 1 ] && [ -f "$1" ] && [ -r "$1" ]; then
         cat "$1"
         if ! _clip_send_file "$1" quiet; then
@@ -1719,7 +1508,6 @@ clip_show() {
         return 1
     fi
 
-    # ---- Command mode: run it, show output live, copy as it arrives ----
     rcf=$(mktemp) || return 1
     { "$@" 2>&1; echo $? >"$rcf"; } | clip_show
     rc=$(cat "$rcf" 2>/dev/null)
@@ -1731,14 +1519,10 @@ clip_show() {
     return "$rc"
 }
 
-
 # ==============================================================================
 # PORTS & PROCESSES
 # ==============================================================================
 
-# --- Ports --------------------------------------------------------------------
-
-# kill_port <port> [port2 ...]   kill whatever listens on the given TCP ports
 kill_port() {
     if (( $# == 0 )) || [[ "$1" == -h || "$1" == --help ]]; then
         _usage "kill_port" "Kill whatever listens on the given TCP ports (uses sudo)." \
@@ -1767,7 +1551,6 @@ kill_port() {
     done
 }
 
-# kill9 <port>   force-kill the process on a TCP port (no checks)
 kill9() {
   if [[ -z "$1" || "$1" == -h || "$1" == --help ]]; then
     _usage "kill9" "Force-kill (SIGKILL) whatever is listening on that TCP port." \
@@ -1778,314 +1561,6 @@ kill9() {
   sudo fuser -k "$1"/tcp
 }
 
-# explain_port <port>
-#   Pretty diagnostics for every process listening on a TCP or UDP port.
-explain_port() {
-    local port="${1:-}"
-    if [[ -z "$port" || "$port" == -h || "$port" == --help ]]; then
-        _usage "explain_port" "Show the listening process, its parent, container and systemd unit." \
-          "explain_port <port 1-65535>" \
-          "explain_port 8080" \
-          "NO_COLOR=1 explain_port 53     # no colors"
-        return 2
-    fi
-    local sockets pid user args comm exe cwd ppid parent age cpu mem
-    local cgroup unit unit_state unit_description unit_main_pid
-    local namespace open_files
-    local container_id runtime container_name container_image
-    local container_status container_health compose_service
-    local width=78 rule
-    local -a pids root
-    pids=()
-    root=()
-
-    # ---------- Color ---------------------------------------------------------
-
-    local RESET="" BOLD="" DIM=""
-    local RED="" GREEN="" YELLOW="" BLUE="" CYAN=""
-
-    if [[ -t 1 && "${NO_COLOR:-0}" != 1 ]] &&
-       command -v tput >/dev/null 2>&1 &&
-       [[ $(tput colors 2>/dev/null || printf 0) -ge 8 ]]; then
-        RESET=$(tput sgr0)
-        BOLD=$(tput bold)
-        DIM=$(tput dim)
-        RED=$(tput setaf 1)
-        GREEN=$(tput setaf 2)
-        YELLOW=$(tput setaf 3)
-        BLUE=$(tput setaf 4)
-        CYAN=$(tput setaf 6)
-    fi
-
-    # Divider line: built with string replacement, not tr (tr breaks UTF-8).
-    printf -v rule '%*s' "$width" ''
-    rule=${rule// /─}
-
-    # ---------- Formatting helpers -------------------------------------------
-
-    _ep_title() {
-        printf '\n%s%s%s\n  %s\n%s%s\n' \
-            "$BOLD" "$CYAN" "$rule" "$1" "$rule" "$RESET"
-    }
-
-    _ep_section() {
-        printf '\n%s%s%s%s\n' "$BOLD" "$BLUE" "$1" "$RESET"
-    }
-
-    _ep_row() {
-        local label="$1"
-        shift
-        printf '  %s%-20s%s %s\n' "$DIM" "$label" "$RESET" "${*:-unknown}"
-    }
-
-    _ep_state() {
-        case "$1" in
-            active|running|healthy)
-                printf '%s%s%s' "$GREEN" "$1" "$RESET" ;;
-            failed|dead|exited|unhealthy)
-                printf '%s%s%s' "$RED" "$1" "$RESET" ;;
-            activating|deactivating|starting|restarting)
-                printf '%s%s%s' "$YELLOW" "$1" "$RESET" ;;
-            *)
-                printf '%s' "${1:-unknown}" ;;
-        esac
-    }
-
-    _ep_cleanup() {
-        unset -f _ep_title _ep_section _ep_row _ep_state _ep_cleanup
-    }
-
-    # ---------- Validation ----------------------------------------------------
-
-    if [[ ! "$port" =~ ^[0-9]+$ ]] ||
-       (( 10#$port < 1 || 10#$port > 65535 )); then
-        printf '%sUsage:%s explain_port <port 1-65535>\n' \
-            "$YELLOW" "$RESET" >&2
-        _ep_cleanup
-        return 2
-    fi
-
-    if ! command -v ss >/dev/null 2>&1; then
-        printf "%sexplain_port:%s 'ss' is required (package: iproute2).\n" \
-            "$RED" "$RESET" >&2
-        _ep_cleanup
-        return 1
-    fi
-
-    # Use sudo only if it is already unlocked, so this never stops to ask
-    # for a password. Run "sudo -v" first to see other users' processes.
-    if (( EUID != 0 )) &&
-       command -v sudo >/dev/null 2>&1 &&
-       sudo -n true 2>/dev/null; then
-        root=(sudo -n)
-    fi
-
-    # The ss filter matches the port exactly, so 80 never matches 8080.
-    sockets=$("${root[@]}" ss -H -lntup "sport = :$port" 2>/dev/null)
-
-    _ep_title "PORT $port"
-
-    if [[ -z "$sockets" ]]; then
-        printf '\n  %s●%s Nothing is listening on TCP or UDP port %s.\n\n' \
-            "$YELLOW" "$RESET" "$port"
-        _ep_cleanup
-        return 1
-    fi
-
-    # ---------- Listener table ------------------------------------------------
-
-    _ep_section "LISTENERS"
-
-    printf '  %s%-7s %-11s %-30s %-16s %-8s%s\n' \
-        "$BOLD" "PROTO" "STATE" "LOCAL ADDRESS" "PROCESS" "PID" "$RESET"
-    printf '  %s %s %s %s %s\n' \
-        "───────" "───────────" "──────────────────────────────" \
-        "────────────────" "────────"
-
-    awk '
-        {
-            process = "-"; pid = "-"
-            if (match($0, /"[^"]+"/))
-                process = substr($0, RSTART + 1, RLENGTH - 2)
-            if (match($0, /pid=[0-9]+/))
-                pid = substr($0, RSTART + 4, RLENGTH - 4)
-            printf "  %-7s %-11s %-30s %-16.16s %-8s\n", $1, $2, $5, process, pid
-        }
-    ' <<< "$sockets"
-
-    # Unique PIDs
-    mapfile -t pids < <(grep -oE 'pid=[0-9]+' <<< "$sockets" | cut -d= -f2 | sort -nu)
-
-    if (( ${#pids[@]} == 0 )); then
-        printf '\n  %sProcess details are hidden%s (owned by another user).\n' \
-            "$YELLOW" "$RESET"
-        printf '  Unlock sudo, then run it again:\n'
-        printf '    sudo -v && explain_port %s\n\n' "$port"
-        _ep_cleanup
-        return 0
-    fi
-
-    # ---------- Process details ----------------------------------------------
-
-    for pid in "${pids[@]}"; do
-        [[ -d "/proc/$pid" ]] || continue
-
-        user=$("${root[@]}" ps -o user= -p "$pid" 2>/dev/null | awk '{$1=$1; print}')
-        comm=$("${root[@]}" ps -o comm= -p "$pid" 2>/dev/null | awk '{$1=$1; print}')
-        args=$("${root[@]}" ps -o args= -p "$pid" 2>/dev/null | awk '{$1=$1; print}')
-        exe=$("${root[@]}" readlink -f "/proc/$pid/exe" 2>/dev/null)
-        cwd=$("${root[@]}" readlink -f "/proc/$pid/cwd" 2>/dev/null)
-
-        ppid="" age="" cpu="" mem=""
-        read -r ppid age cpu mem < <(
-            "${root[@]}" ps -o ppid=,etime=,%cpu=,%mem= -p "$pid" 2>/dev/null |
-                awk '{$1=$1; print}'
-        )
-
-        parent=""
-        [[ -n "$ppid" ]] && parent=$(
-            "${root[@]}" ps -o args= -p "$ppid" 2>/dev/null | awk '{$1=$1; print}'
-        )
-
-        cgroup=$("${root[@]}" cat "/proc/$pid/cgroup" 2>/dev/null)
-        namespace=$("${root[@]}" readlink "/proc/$pid/ns/net" 2>/dev/null)
-        open_files=$(
-            "${root[@]}" find "/proc/$pid/fd" -mindepth 1 -maxdepth 1 2>/dev/null |
-                wc -l | tr -d ' '
-        )
-
-        unit=$(
-            grep -oE '[^/]+\.(service|scope)' <<< "$cgroup" |
-                grep -vE '^init\.scope$' |
-                tail -n 1
-        )
-
-        unit_state="" unit_description="" unit_main_pid=""
-        if [[ -n "$unit" ]] && command -v systemctl >/dev/null 2>&1; then
-            unit_state=$(systemctl is-active "$unit" 2>/dev/null)
-            unit_description=$(systemctl show "$unit" --property=Description --value 2>/dev/null)
-            unit_main_pid=$(systemctl show "$unit" --property=MainPID --value 2>/dev/null)
-        fi
-
-        _ep_title "PROCESS $pid · ${comm:-unknown}"
-
-        _ep_section "PROCESS"
-        _ep_row "PID" "$pid"
-        _ep_row "User" "${user:-unavailable}"
-        _ep_row "Command" "${args:-unavailable}"
-        _ep_row "Executable" "${exe:-unavailable}"
-        _ep_row "Working directory" "${cwd:-unavailable}"
-        _ep_row "Running time" "${age:-unavailable}"
-        _ep_row "CPU / memory" "${cpu:-?}% CPU · ${mem:-?}% memory"
-        _ep_row "Open files" "${open_files:-unavailable}"
-        _ep_row "Network namespace" "${namespace:-unavailable}"
-
-        _ep_section "PARENT"
-        _ep_row "Parent PID" "${ppid:-unavailable}"
-        _ep_row "Parent command" "${parent:-unavailable}"
-
-        if command -v pstree >/dev/null 2>&1; then
-            printf '\n'
-            "${root[@]}" pstree -aps "$pid" 2>/dev/null | sed 's/^/  /'
-        fi
-
-        _ep_section "SOCKETS"
-        awk -v wanted="pid=$pid," '
-            index($0, wanted) {
-                key = $1 " " $2 " " $5
-                if (!seen[key]++) printf "  %-7s %-11s %s\n", $1, $2, $5
-            }
-        ' <<< "$sockets"
-
-        _ep_section "SYSTEMD"
-        if [[ -n "$unit" ]]; then
-            _ep_row "Unit" "$unit"
-            printf '  %s%-20s%s ' "$DIM" "Status" "$RESET"
-            _ep_state "${unit_state:-unknown}"
-            printf '\n'
-            _ep_row "Description" "${unit_description:-unavailable}"
-            _ep_row "Main PID" "${unit_main_pid:-unavailable}"
-        else
-            _ep_row "Unit" "none detected"
-        fi
-        _ep_row "Cgroup" "$(awk -F: 'NR == 1 {print $3}' <<< "$cgroup")"
-
-        # ---------- Container detection ---------------------------------------
-
-        container_id=$(
-            sed -nE 's#.*(/docker/|docker-|libpod-)([0-9a-f]{12,64})(\.scope)?.*#\2#p' \
-                <<< "$cgroup" | head -n 1
-        )
-
-        runtime="" container_name="" container_image=""
-        container_status="" container_health="" compose_service=""
-
-        if [[ -n "$container_id" ]]; then
-            if command -v docker >/dev/null 2>&1 &&
-               "${root[@]}" docker inspect "$container_id" >/dev/null 2>&1; then
-                runtime="Docker"
-                container_name=$("${root[@]}" docker inspect --format '{{.Name}}' "$container_id" 2>/dev/null)
-                container_name="${container_name#/}"
-                container_image=$("${root[@]}" docker inspect --format '{{.Config.Image}}' "$container_id" 2>/dev/null)
-                container_status=$("${root[@]}" docker inspect --format '{{.State.Status}}' "$container_id" 2>/dev/null)
-                container_health=$("${root[@]}" docker inspect \
-                    --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}not configured{{end}}' \
-                    "$container_id" 2>/dev/null)
-                compose_service=$("${root[@]}" docker inspect \
-                    --format '{{index .Config.Labels "com.docker.compose.service"}}' \
-                    "$container_id" 2>/dev/null)
-            elif command -v podman >/dev/null 2>&1 &&
-                 "${root[@]}" podman inspect "$container_id" >/dev/null 2>&1; then
-                runtime="Podman"
-                container_name=$("${root[@]}" podman inspect --format '{{.Name}}' "$container_id" 2>/dev/null)
-                container_image=$("${root[@]}" podman inspect --format '{{.ImageName}}' "$container_id" 2>/dev/null)
-                container_status=$("${root[@]}" podman inspect --format '{{.State.Status}}' "$container_id" 2>/dev/null)
-            fi
-        fi
-
-        _ep_section "CONTAINER"
-        if [[ -n "$container_id" ]]; then
-            _ep_row "Runtime" "${runtime:-unknown}"
-            _ep_row "Container" "${container_name:-$container_id}"
-            _ep_row "Container ID" "${container_id:0:12}"
-            _ep_row "Image" "${container_image:-unavailable}"
-            printf '  %s%-20s%s ' "$DIM" "Status" "$RESET"
-            _ep_state "${container_status:-unknown}"
-            printf '\n'
-            if [[ -n "$container_health" ]]; then
-                printf '  %s%-20s%s ' "$DIM" "Health" "$RESET"
-                _ep_state "$container_health"
-                printf '\n'
-            fi
-            [[ -n "$compose_service" ]] && _ep_row "Compose service" "$compose_service"
-        else
-            _ep_row "Container" "none detected"
-        fi
-
-        # ---------- Useful commands -------------------------------------------
-
-        _ep_section "USEFUL COMMANDS"
-        printf '  ps -fp %s\n' "$pid"
-        printf '  sudo lsof -nP -p %s\n' "$pid"
-        printf '  sudo strace -f -p %s\n' "$pid"
-
-        if [[ "$unit" == *.service ]]; then
-            printf '  systemctl status %s\n' "$unit"
-            printf '  journalctl -u %s -f\n' "$unit"
-        fi
-
-        if [[ "$runtime" == "Docker" ]]; then
-            printf '  docker logs --tail 100 -f %s\n' "${container_name:-$container_id}"
-        elif [[ "$runtime" == "Podman" ]]; then
-            printf '  podman logs --tail 100 -f %s\n' "${container_name:-$container_id}"
-        fi
-    done
-
-    printf '\n'
-    _ep_cleanup
-}
-
-# check_port: no args lists busy ports; with args reports OPEN/CLOSED per port.
 check_port() {
     if [[ $# -eq 0 ]]; then
         echo "Listening ports (TCP/UDP):"
@@ -2112,8 +1587,6 @@ check_port() {
 }
 alias cport='check_port'
 
-# scan_port [port | START-END] ...
-#   Report which local ports are BUSY (listening) and which are FREE.
 scan_port() {
   if [[ "$1" == -h || "$1" == --help ]]; then
     _usage "scan_port" "Show which ports are BUSY (with process) and which are FREE. No args = 1-10000." \
@@ -2137,7 +1610,6 @@ scan_port() {
   done
   ports=$(printf '%s\n' "$ports" | sed '/^$/d' | sort -nu)
 
-  # Listening TCP/UDP sockets: "port proto process"
   busy=$(sudo ss -Hltunp 2>/dev/null | awk '{
       n = split($5, a, ":"); port = a[n]; proc = "-"
       if (match($0, /users:\(\("[^"]*"/)) proc = substr($0, RSTART+9, RLENGTH-10)
@@ -2184,7 +1656,6 @@ scan_port() {
     }'
 }
 
-# ssh_port_forward <local_port:remote_port> <user@host>
 ssh_port_forward() {
   local mapping="$1"
   local target="$2"
@@ -2204,9 +1675,6 @@ ssh_port_forward() {
   ssh -L "${local_port}:localhost:${remote_port}" "$target" -N
 }
 
-# --- Processes ----------------------------------------------------------------
-
-# smart_kill [-f] <name|:port>   stop a process (and its children) by name or port
 smart_kill() {
   if [[ -z "$1" || "$1" == -h || "$1" == --help ]]; then
     _usage "smart_kill" "Stop a process and its children by name, or whatever listens on :port." \
@@ -2229,14 +1697,14 @@ smart_kill() {
 
   local -a roots=() pids=() ports=()
 
-  # --- find root PIDs ---
   if [[ $target == :* || $target =~ ^[0-9]+$ ]]; then
-    mapfile -t roots < <(lsof -t -nP -iTCP:"${target#:}" -sTCP:LISTEN 2>/dev/null)
+    while IFS= read -r line; do [[ -n $line ]] && roots+=("$line"); done \
+      < <(lsof -t -nP -iTCP:"${target#:}" -sTCP:LISTEN 2>/dev/null)
   else
-    mapfile -t roots < <({ pgrep -x "$target"; pgrep -f "^(\S*/)?$target(\s|\$)"; } 2>/dev/null | sort -un)
+    while IFS= read -r line; do [[ -n $line ]] && roots+=("$line"); done \
+      < <({ pgrep -x "$target"; pgrep -f "^(\S*/)?$target(\s|\$)"; } 2>/dev/null)
   fi
 
-  # --- add children recursively, dedupe, skip this shell ---
   _sk_tree() {
     local p c
     for p in "$@"; do
@@ -2256,7 +1724,6 @@ smart_kill() {
     return 0
   fi
 
-  # --- show what we found + ports ---
   printf '%-8s %-16s %s\n' PID NAME PORTS
   for pid in "${pids[@]}"; do
     out=$(lsof -a -p "$pid" -nP -iTCP -sTCP:LISTEN -Fn 2>/dev/null | sed -n 's/^n.*:\([0-9]*\)$/\1/p' | sort -u | tr '\n' ' ')
@@ -2264,7 +1731,6 @@ smart_kill() {
     printf '%-8s %-16s %s\n' "$pid" "$(ps -o comm= -p "$pid")" "${out:--}"
   done
 
-  # --- kill ---
   if ((force)); then
     kill -KILL "${pids[@]}" 2>/dev/null
   else
@@ -2279,7 +1745,6 @@ smart_kill() {
   fi
   sleep 0.3
 
-  # --- make sure ports are free; force-kill any remaining holder ---
   local rc=0 holders
   if ((${#ports[@]})); then
     for pt in $(printf '%s\n' "${ports[@]}" | sort -un); do
@@ -2303,7 +1768,6 @@ smart_kill() {
 alias skill='smart_kill'
 alias kill_process='smart_kill'
 
-# find_process <name>   list processes whose command line matches a name
 find_process() {
     if [ -z "$1" ] || [ "$1" = -h ] || [ "$1" = --help ]; then
         _usage "find_process" "List running processes whose command line contains the name." \
@@ -2328,14 +1792,10 @@ find_process() {
     echo "Found $count process(es)"
 }
 
-
 # ==============================================================================
 # PACKAGE MANAGER UNLOCK HELPERS
-#    Use when apt / dnf / pacman is stuck on a lock or half-finished state.
-#    Paste-safe: no "set -e" and no "exit" (they use "return").
 # ==============================================================================
 
-# kill_apt   free apt/dpkg locks and repair a half-finished install (Debian/Ubuntu)
 kill_apt() {
   if [[ "$1" == -h || "$1" == --help ]]; then
     _usage "kill_apt" "Stop apt/dpkg processes, remove stale locks and repair dpkg. Use when apt is stuck." \
@@ -2401,130 +1861,9 @@ kill_apt() {
   echo "[kill_apt] apt is free."
 }
 
-# kill_dnf   free dnf/rpm locks and rebuild the rpm database (Fedora/RHEL)
-kill_dnf() {
-  if [[ "$1" == -h || "$1" == --help ]]; then
-    _usage "kill_dnf" "Stop dnf/rpm processes, remove stale locks, rebuild the rpm db and clean the cache." \
-      "kill_dnf" \
-      "kill_dnf"
-    return 0
-  fi
-  local SUDO=""
-  [ "$(id -u)" -ne 0 ] && SUDO="sudo"
-
-  local locks=(
-    /var/run/dnf.pid
-    /var/run/yum.pid
-    /var/lib/rpm/.rpm.lock
-    /var/lib/rpm/.dbenv.lock
-  )
-  local procs='dnf|dnf5|dnf-3|yum|rpm|dnf-automatic|packagekitd|dnfdaemon-syste|dnfdaemon-serve|gnome-software'
-
-  _kill_dnf_held() {
-    local f
-    for f in "${locks[@]}"; do
-      [ -e "$f" ] || continue
-      if command -v fuser >/dev/null 2>&1; then
-        $SUDO fuser "$f" >/dev/null 2>&1 && return 0
-      fi
-    done
-    $SUDO pgrep -x -f "^($procs)$" >/dev/null 2>&1 && return 0
-    return 1
-  }
-
-  echo "[kill_dnf] Stopping dnf-related services..."
-  $SUDO systemctl stop dnf-makecache.service dnf-automatic.service dnf-automatic-install.service \
-    dnf-automatic-download.service dnf-automatic-notifyonly.service dnfdaemon.service packagekit 2>/dev/null
-
-  echo "[kill_dnf] Killing dnf/rpm processes..."
-  $SUDO pkill -9 -x -f "^($procs)$" 2>/dev/null
-  if command -v fuser >/dev/null 2>&1; then
-    local f
-    for f in "${locks[@]}"; do
-      [ -e "$f" ] && $SUDO fuser -k -9 "$f" >/dev/null 2>&1
-    done
-  fi
-
-  local i=0
-  while _kill_dnf_held && [ "$i" -lt 15 ]; do sleep 1; i=$((i + 1)); done
-
-  if _kill_dnf_held; then
-    echo "[kill_dnf] Something still holds the lock. Inspect with: ps aux | grep -E 'dnf|yum|rpm'"
-    unset -f _kill_dnf_held
-    return 1
-  fi
-
-  echo "[kill_dnf] Removing stale lock files (nothing holds them)..."
-  $SUDO rm -f "${locks[@]}"
-  $SUDO rm -f /var/lib/rpm/__db.* 2>/dev/null
-
-  echo "[kill_dnf] Rebuilding rpm database..."
-  $SUDO rpm --rebuilddb
-
-  echo "[kill_dnf] Cleaning dnf cache..."
-  $SUDO dnf clean all
-
-  unset -f _kill_dnf_held
-  echo "[kill_dnf] dnf is free."
-}
-
-# kill_pacman   free pacman locks and clear partial downloads (Arch)
-kill_pacman() {
-  if [[ "$1" == -h || "$1" == --help ]]; then
-    _usage "kill_pacman" "Stop pacman/AUR-helper processes, remove the db lock and partial downloads." \
-      "kill_pacman" \
-      "kill_pacman"
-    return 0
-  fi
-  local SUDO=""
-  [ "$(id -u)" -ne 0 ] && SUDO="sudo"
-
-  local lock=/var/lib/pacman/db.lck
-  local procs='pacman|yay|paru|pamac|pamac-daemon|pamac-manager|pamac-tray|pamac-tray-appi|octopi|packagekitd|gnome-software|discover'
-
-  _kill_pacman_held() {
-    if [ -e "$lock" ] && command -v fuser >/dev/null 2>&1; then
-      $SUDO fuser "$lock" >/dev/null 2>&1 && return 0
-    fi
-    $SUDO pgrep -x -f "^($procs)$" >/dev/null 2>&1 && return 0
-    return 1
-  }
-
-  echo "[kill_pacman] Stopping package-manager services..."
-  $SUDO systemctl stop pamac-daemon packagekit 2>/dev/null
-
-  echo "[kill_pacman] Killing pacman/pamac/AUR-helper processes..."
-  $SUDO pkill -9 -x -f "^($procs)$" 2>/dev/null
-  if [ -e "$lock" ] && command -v fuser >/dev/null 2>&1; then
-    $SUDO fuser -k -9 "$lock" >/dev/null 2>&1
-  fi
-
-  local i=0
-  while _kill_pacman_held && [ "$i" -lt 15 ]; do sleep 1; i=$((i + 1)); done
-
-  if _kill_pacman_held; then
-    echo "[kill_pacman] Something still holds the lock. Inspect with: ps aux | grep -E 'pacman|pamac|yay|paru'"
-    unset -f _kill_pacman_held
-    return 1
-  fi
-
-  echo "[kill_pacman] Removing stale lock (nothing holds it)..."
-  $SUDO rm -f "$lock"
-
-  echo "[kill_pacman] Clearing partial downloads..."
-  $SUDO rm -rf /var/cache/pacman/pkg/download-* 2>/dev/null
-  $SUDO find /var/cache/pacman/pkg -name '*.part' -delete 2>/dev/null
-
-  unset -f _kill_pacman_held
-  echo "[kill_pacman] pacman is free."
-}
-
-
 # ==============================================================================
 # PROXY & SSH TUNNELS
 # ==============================================================================
-
-# --- Internal helpers ---------------------------------------------------------
 
 _set_no_proxy() {
   local base="${NO_PROXY:-$no_proxy}" item
@@ -2545,8 +1884,6 @@ _clear_proxy_vars() {
   _set_no_proxy
 }
 
-# Export proxy URLs in both upper and lower case.
-# Usage: _export_proxy_vars <http_url> <https_url> <all_url>
 _export_proxy_vars() {
   export HTTP_PROXY="$1"  http_proxy="$1" \
          HTTPS_PROXY="$2" https_proxy="$2" \
@@ -2554,7 +1891,6 @@ _export_proxy_vars() {
   _set_no_proxy
 }
 
-# ssh wrapper: terminals like ghostty advertise a TERM that remote hosts don't know
 ssh() {
     if [[ "$TERM" == "xterm-ghostty" ]]; then
         TERM=xterm-256color command ssh "$@"
@@ -2563,9 +1899,6 @@ ssh() {
     fi
 }
 
-# --- SSH-based tunnels --------------------------------------------------------
-
-# set_ssh_terminal user@host [port]   route THIS terminal through an SSH SOCKS tunnel
 set_ssh_terminal() {
   local target="$1"
   local port="${2:-10810}"
@@ -2595,8 +1928,6 @@ set_ssh_terminal() {
   echo "This terminal now goes through $target (socks5h://127.0.0.1:$port)"
 }
 
-# set_ssh_all user@host      Route the ENTIRE system through an SSH server
-# set_ssh_all off            Stop it
 set_ssh_all() {
   local target="$1"
   local pidfile="/tmp/set_ssh_all.pid"
@@ -2649,8 +1980,6 @@ set_ssh_all() {
     && echo "Entire system now routed through $target (stop with: set_ssh_all off)"
 }
 
-# set_ssh_port <port> user@host    SOCKS tunnel on a chosen local port
-# set_ssh_port off <port>          Stop it
 set_ssh_port() {
   local port="$1"
   local target="$2"
@@ -2697,7 +2026,6 @@ set_ssh_port() {
   echo "SOCKS5 on 127.0.0.1:$port via $target (this terminal is using it)"
 }
 
-# unset_ssh   close all SSH tunnels and clear proxy variables in this terminal
 unset_ssh() {
   if [[ "$1" == -h || "$1" == --help ]]; then
     _usage "unset_ssh" "Close every SSH SOCKS tunnel and the system-wide tunnel, and clear proxy vars." \
@@ -2727,8 +2055,6 @@ unset_ssh() {
   echo "Proxy env vars cleared in this terminal ($count SOCKS tunnel(s) closed)"
 }
 
-# set_ssh_proxy_jump <user1@vps1> <user2@vps2>
-#   Route everything through vps2, reaching it via vps1 (double hop, sshuttle).
 set_ssh_proxy_jump() {
     local vps1="$1"
     local vps2="$2"
@@ -2758,12 +2084,6 @@ set_ssh_proxy_jump() {
         0/0
 }
 
-# --- Terminal-only proxies (env vars) -----------------------------------------
-
-# set_terminal_proxy_socks [host] <port>      or      <host:port>
-#
-# Also starts (or reuses) a local HTTP->SOCKS bridge via gost, because Bun
-# (OpenCode's runtime) can't use socks:// proxies. Requires: gost, nc.
 set_terminal_proxy_socks() {
     local default_host="127.0.0.1"
     local host="$default_host"
@@ -2812,7 +2132,6 @@ set_terminal_proxy_socks() {
     _export_proxy_vars "$url" "$url" "$url"
     echo "Terminal proxy set to $url"
 
-    # --- HTTP bridge for OpenCode ---
     if ! command -v gost >/dev/null 2>&1; then
         echo "Warning: 'gost' not found, OpenCode won't be able to use the proxy."
         return 0
@@ -2830,8 +2149,7 @@ set_terminal_proxy_socks() {
             echo "Error: port $http_port is used by something else. Set OPENCODE_BRIDGE_PORT to another port."
             return 1
         fi
-        gost -L "$bridge" -F "socks5://$host:$port" >/dev/null 2>&1 &
-        disown
+        gost -L "$bridge" -F "socks5://$host:$port" >/dev/null 2>&1 & disown
         sleep 0.3
         echo "OpenCode HTTP bridge started: $bridge"
     fi
@@ -2839,9 +2157,6 @@ set_terminal_proxy_socks() {
     export OPENCODE_HTTP_PROXY="$bridge"
 }
 
-# proxy_test <host> <port> [url]
-#   Test a proxy by trying each scheme and reporting HTTP status and time.
-#   For the first scheme that works, also prints the exit IP the proxy gives you.
 proxy_test() {
   if [[ -z "$1" || -z "$2" || "$1" == -h || "$1" == --help ]]; then
     _usage "proxy_test" "Try http, socks5h, socks5 and socks4a against a URL through a proxy; show status, time and exit IP." \
@@ -2888,7 +2203,6 @@ proxy_test() {
   echo "Exit IP via $first_ok: ${ip:-unavailable}"
 }
 
-# unset_terminal_proxy_socks   stop the gost bridge and clear proxy variables
 unset_terminal_proxy_socks() {
     if [[ "$1" == -h || "$1" == --help ]]; then
         _usage "unset_terminal_proxy_socks" "Stop the OpenCode HTTP bridge (gost) and clear proxy variables." \
@@ -2902,8 +2216,6 @@ unset_terminal_proxy_socks() {
     echo "Terminal proxy cleared"
 }
 
-# Wrapper: OpenCode gets the HTTP bridge; the rest of the terminal keeps SOCKS.
-# Runs in a subshell so the exports don't leak into your session.
 opencode() {
     if [[ -n "$OPENCODE_HTTP_PROXY" ]]; then
         (
@@ -2918,7 +2230,6 @@ opencode() {
     fi
 }
 
-# set_terminal_proxy_http [host] <port>   (host defaults to 127.0.0.1)
 set_terminal_proxy_http() {
     if [[ -z "$1" || "$1" == -h || "$1" == --help ]]; then
         _usage "set_terminal_proxy_http" "Send this terminal's HTTP/HTTPS traffic through an HTTP proxy (host defaults to 127.0.0.1)." \
@@ -2941,7 +2252,6 @@ set_terminal_proxy_http() {
     echo "Terminal proxy set to $url"
 }
 
-# set_terminal_proxy_v2raya / v2rayn / hiddify / mhm: presets for local proxy apps
 set_terminal_proxy_v2raya() {
     if [[ "$1" == -h || "$1" == --help ]]; then
         _usage "set_terminal_proxy_v2raya" "Point this terminal at the local v2rayA proxy (HTTP 20171, SOCKS 20170)." \
@@ -2982,7 +2292,6 @@ set_terminal_proxy_mhm() {
     _export_proxy_vars "socks5://127.0.0.1:8085" "socks5://127.0.0.1:8085" "socks5://127.0.0.1:8085"
 }
 
-# unset_terminal_proxy   clear proxy variables in this terminal
 unset_terminal_proxy() {
   if [[ "$1" == -h || "$1" == --help ]]; then
     _usage "unset_terminal_proxy" "Clear all proxy environment variables in this terminal." \
@@ -2994,7 +2303,6 @@ unset_terminal_proxy() {
   echo "Terminal proxy variables cleared (NO_PROXY=$NO_PROXY)"
 }
 
-# unset_proxy   clear everything: SSH tunnels, system tunnel, proxy variables
 unset_proxy() {
   if [[ "$1" == -h || "$1" == --help ]]; then
     _usage "unset_proxy" "Clear SSH tunnels, the system-wide tunnel and proxy variables." \
@@ -3007,9 +2315,6 @@ unset_proxy() {
   echo "Everything cleared: SSH tunnels, system-wide tunnel, and terminal proxy variables"
 }
 
-# --- SSH / apps through a local proxy -----------------------------------------
-
-# ssh_proxy_v2rayn <user@host>   ssh through the local v2rayN SOCKS proxy
 ssh_proxy_v2rayn() {
     if [[ -z "$1" || "$1" == -h || "$1" == --help ]]; then
         _usage "ssh_proxy_v2rayn" "SSH to a host through the local v2rayN proxy (port 10808)." \
@@ -3020,7 +2325,6 @@ ssh_proxy_v2rayn() {
     /usr/bin/ssh -o "ProxyCommand=nc -X 5 -x 127.0.0.1:10808 %h %p" "$1"
 }
 
-# ssh_proxy_v2raya <user@host>   ssh through the local v2rayA SOCKS proxy
 ssh_proxy_v2raya() {
     if [[ -z "$1" || "$1" == -h || "$1" == --help ]]; then
         _usage "ssh_proxy_v2raya" "SSH to a host through the local v2rayA SOCKS proxy (port 20170)." \
@@ -3031,7 +2335,6 @@ ssh_proxy_v2raya() {
     /usr/bin/ssh -o "ProxyCommand=nc -X 5 -x 127.0.0.1:20170 %h %p" "$1"
 }
 
-# vnc-tunnel <ip>   open an SSH tunnel for VNC (then connect to localhost:1)
 vnc-tunnel() {
     if [[ -z "$1" || "$1" == -h || "$1" == --help ]]; then
         _usage "vnc-tunnel" "Tunnel VNC (port 5901) from the remote host over SSH, via SOCKS 1080. Then connect TigerVNC to localhost:1 (not the remote IP)." \
@@ -3043,10 +2346,9 @@ vnc-tunnel() {
     echo "Then connect TigerVNC to localhost:1 (not the remote IP)."
     ssh -o ProxyCommand="nc -X 5 -x 127.0.0.1:1080 %h %p" \
         -L 5901:localhost:5901 \
-        -N "root@$1"
+        -N root@$1
 }
 
-# brave_proxy [url]   open Brave through the local SOCKS proxy (port 10808)
 brave_proxy() {
     if [[ "$1" == -h || "$1" == --help ]]; then
         _usage "brave_proxy" "Open Brave routed through the local SOCKS proxy (port 10808)." \
@@ -3058,7 +2360,6 @@ brave_proxy() {
     brave --proxy-server="socks5://127.0.0.1:10808" "$@" &
 }
 
-# thorium_proxy [url]   open Thorium through the local SOCKS proxy (port 10808)
 thorium_proxy() {
     if [[ "$1" == -h || "$1" == --help ]]; then
         _usage "thorium_proxy" "Open Thorium routed through the local SOCKS proxy (port 10808)." \
@@ -3070,9 +2371,6 @@ thorium_proxy() {
     thorium-browser --proxy-server="socks5://127.0.0.1:10808" "$@" &
 }
 
-# --- Proxy diagnostics --------------------------------------------------------
-
-# Print the default gateway IP (Linux and macOS)
 _default_gateway() {
   local gw
   gw=$(ip route show default 2>/dev/null | awk '/default/ {print $3; exit}')
@@ -3082,7 +2380,6 @@ _default_gateway() {
   [ -n "$gw" ] && echo "$gw"
 }
 
-# connect_shared_proxy [host] [port]   check that a proxy host:port is reachable
 connect_shared_proxy() {
   if [[ "$1" == -h || "$1" == --help ]]; then
     _usage "connect_shared_proxy" "Test whether a TCP port on a LAN proxy host is reachable (defaults 192.168.1.2:10808)." \
@@ -3150,10 +2447,6 @@ _detect_port_protocol() {
   echo "${found[*]}" | sed 's/,/ + /g'
 }
 
-# scan_shared_proxy [host] [common|all|START-END|port]
-#   Scan a host for open ports and identify each one's protocol.
-#   If host is omitted, the LAN is swept for hosts with proxy ports open
-#   (gateway's /24 subnet), and each host found is scanned in full.
 scan_shared_proxy() {
   if [[ "$1" == -h || "$1" == --help ]]; then
     _usage "scan_shared_proxy" "Find open ports on a host and identify each protocol (SOCKS, HTTP, SSH...). With no host, sweep your LAN gateway's /24 for proxy ports." \
@@ -3167,7 +2460,6 @@ scan_shared_proxy() {
   fi
   local host mode
 
-  # Allow skipping the host: if arg 1 looks like a mode, treat it as the mode
   if [[ "$1" =~ ^(common|all)$ || "$1" =~ ^[0-9]+(-[0-9]+)?$ ]]; then
     mode="$1"
     host=""
@@ -3176,9 +2468,8 @@ scan_shared_proxy() {
     mode="${2:-common}"
   fi
 
-  mode="${mode:-common}"   # common | all | START-END | single port
+  mode="${mode:-common}"
 
-  # ---- No host given: sweep the LAN for proxy hosts, then scan each one ----
   if [ -z "$host" ]; then
     local gw base self sweep hosts h rc=0
 
@@ -3188,8 +2479,8 @@ scan_shared_proxy() {
       return 1
     fi
 
-    base="${gw%.*}"                          # 192.168.1
-    self=" $(hostname -I 2>/dev/null) "      # skip this machine
+    base="${gw%.*}"
+    self=" $(hostname -I 2>/dev/null) "
     sweep="1080 3128 7890 8080 10808 10809 12334 20170 20171"
 
     echo "No host given, sweeping $base.0/24 for proxy ports..."
@@ -3205,6 +2496,7 @@ scan_shared_proxy() {
     fi
 
     while IFS= read -r h; do
+      [[ -z "$h" ]] && continue
       echo
       echo "=== $h ==="
       scan_shared_proxy "$h" "$mode" || rc=1
@@ -3212,7 +2504,6 @@ scan_shared_proxy() {
     return $rc
   fi
 
-  # ---- Host given: full scan with protocol detection ----
   local extra="1080 1081 1082 1086 1087 1088 1089 2080 2081 3128 3129 3306 3389 \
 5432 5900 6379 7890 7891 7892 7893 7897 8000 8001 8008 8080 8081 8082 8088 8118 \
 8123 8388 8443 8888 8889 9000 9050 9090 9150 9999 10800 10801 10802 10808 10809 \
@@ -3255,7 +2546,6 @@ scan_shared_proxy() {
   echo "Done: $found open port(s) on $host."
 }
 
-# test_proxy [host] [port]   try http/socks5h/socks5/socks4a against google.com
 test_proxy() {
   if [[ "$1" == -h || "$1" == --help ]]; then
     _usage "test_proxy" "Try each proxy scheme (http, socks5h, socks5, socks4a) against google.com." \
@@ -3286,20 +2576,16 @@ test_proxy() {
 
 _set_no_proxy
 
-
 # ==============================================================================
 # NETWORK
 # ==============================================================================
 
-# --- Wi-Fi (NetworkManager) ---------------------------------------------------
-
-wifi_me()      { nmcli con show; }                    # all saved connections
-wifi_list()    { nmcli device wifi list; }            # networks in range
-wifi_active()  { nmcli connection show --active; }    # currently active
+wifi_me()      { nmcli con show; }
+wifi_list()    { nmcli device wifi list; }
+wifi_active()  { nmcli connection show --active; }
 wifi_on()      { nmcli radio wifi on; }
 wifi_off()     { nmcli radio wifi off; }
 
-# wifi_connect <name>   connect to a Wi-Fi network (asks for password if needed)
 wifi_connect() {
     local name="$1"
     if [ -z "$name" ] || [ "$name" = -h ] || [ "$name" = --help ]; then
@@ -3311,7 +2597,6 @@ wifi_connect() {
     nmcli --ask device wifi connect "$name"
 }
 
-# wifi_disconnect <connection_name>   bring a saved connection down
 wifi_disconnect() {
     local name="$1"
     if [ -z "$name" ] || [ "$name" = -h ] || [ "$name" = --help ]; then
@@ -3343,9 +2628,6 @@ wifi_status() {
     nmcli -f IN-USE,SSID,SIGNAL,BARS,CHAN,RATE device wifi list | grep '^\*'
 }
 
-# --- DNS (Shecan) -------------------------------------------------------------
-
-# set_shecan_dns [connection] [dns1,dns2] | set_shecan_dns <dns1,dns2>
 set_shecan_dns() {
     if [[ "$1" == -h || "$1" == --help ]]; then
         _usage "set_shecan_dns" "Set custom DNS on a NetworkManager connection and restart it (defaults: DialupInternet, Shecan DNS)." \
@@ -3373,7 +2655,6 @@ set_shecan_dns() {
     cat /etc/resolv.conf
 }
 
-# unset_shecan_dns [connection]   restore automatic DNS on a connection
 unset_shecan_dns() {
     if [[ "$1" == -h || "$1" == --help ]]; then
         _usage "unset_shecan_dns" "Clear custom DNS and turn automatic DNS back on (default connection DialupInternet)." \
@@ -3391,9 +2672,6 @@ unset_shecan_dns() {
     cat /etc/resolv.conf
 }
 
-# --- Quick checks -------------------------------------------------------------
-
-# curl_test   print your public IP as seen from the internet
 curl_test() {
     if [[ "$1" == -h || "$1" == --help ]]; then
         _usage "curl_test" "Print your public IP address." \
@@ -3404,7 +2682,6 @@ curl_test() {
     curl https://api.ipify.org
 }
 
-# bat_info   battery status and percentage (laptops)
 bat_info() {
     if [[ "$1" == -h || "$1" == --help ]]; then
         _usage "bat_info" "Show battery status and charge percentage." \
@@ -3415,7 +2692,6 @@ bat_info() {
     cat /sys/class/power_supply/BAT*/{status,capacity}
 }
 
-# scan_ports <IP>   quick nmap scan of the top 100 TCP/UDP ports on a host
 scan_ports() {
     if [[ -z "$1" || "$1" == -h || "$1" == --help ]]; then
         _usage "scan_ports" "Run nmap on the top 100 TCP and UDP ports (needs sudo and nmap)." \
@@ -3426,7 +2702,6 @@ scan_ports() {
     sudo nmap -sS -sU --top-ports 100 -T5 --open "$1"
 }
 
-# ping_all [-c count] host1 host2 ...   ping several hosts in parallel
 ping_all() {
   if [[ "$1" == -h || "$1" == --help ]]; then
     _usage "ping_all" "Ping hosts in parallel and show loss, average latency and status." \
@@ -3509,8 +2784,6 @@ ping_all() {
   return $failed
 }
 
-# ssh_test [-u user] [-p default_port] [user_name] host1[:port] host2[:port] ...
-#   Check whether SSH login works on several hosts in parallel. Default user: root.
 ssh_test() {
   if [[ "$1" == -h || "$1" == --help ]]; then
     _usage "ssh_test" "Check SSH login on several hosts in parallel. Default user: root." \
@@ -3521,7 +2794,7 @@ ssh_test() {
       "ssh_test -p 2222 217.60.39.156 31.56.146.152"
     return 0
   fi
-  local default_port=22 user=root user_set=0
+  local default_port=22 user=root user_set=0 failed=0
   while [ $# -gt 0 ]; do
     case "$1" in
       -p) default_port="$2"; shift 2 ;;
@@ -3541,7 +2814,7 @@ ssh_test() {
     return 1
   fi
 
-  local target host port tmp i=0 failed=0 f
+  local target host port tmp i=0 f
   local -a tmo
 
   if command -v timeout >/dev/null 2>&1; then
@@ -3610,8 +2883,6 @@ ssh_test() {
   return $failed
 }
 
-# scan_server_ports [host] [common|all|START-END|port]
-#   Fast TCP port scan with service names; shows owning process for local hosts.
 scan_server_ports() {
   if [[ "$1" == -h || "$1" == --help ]]; then
     _usage "scan_server_ports" "Fast TCP port scan with service names; shows the owning process for local hosts." \
@@ -3623,9 +2894,9 @@ scan_server_ports() {
     return 0
   fi
   local host="${1:-127.0.0.1}"
-  local mode="${2:-common}"   # common | all | START-END | single port
+  local mode="${2:-common}"
   local extra="1080 1081 3128 3306 3389 5432 5900 6379 7890 8000 8080 8081 8088 \
-8118 8388 8443 8888 9000 9050 9090 10800 10808 10809 10810 12345 20170 20171 27017"
+8118 8388 8443 8888 9000 9050 9090 10800 10808 10809 10810 12345 20170 27017"
 
   local ports
   case "$mode" in
@@ -3655,7 +2926,7 @@ scan_server_ports() {
   printf '%-8s %-16s %s\n' "----" "-------" "-------"
 
   local p svc proc
-  while IFS= read -r p; do
+  for p in $open; do
     svc=$(getent services "$p/tcp" 2>/dev/null | awk '{print $1}')
     proc="-"
     if [ $is_local -eq 1 ]; then
@@ -3664,13 +2935,9 @@ scan_server_ports() {
       [ -z "$proc" ] && proc="-"
     fi
     printf '%-8s %-16s %s\n' "$p" "${svc:--}" "$proc"
-  done <<< "$open"
+  done
 }
 
-# --- flush: snapshot and hard-reset the network --------------------------------
-#   flush save      snapshot the current working network state
-#   flush restore   kill VPNs/proxies, reset routes + NetworkManager + DNS
-#   flush status    show current network state
 flush() {
   local ACTION="${1:-restore}" STATE_DIR="$HOME/.config/net-state"
   local R=$'\e[31m' G=$'\e[32m' Y=$'\e[33m' C=$'\e[36m' B=$'\e[1m' D=$'\e[2m' Z=$'\e[0m'
@@ -3721,8 +2988,7 @@ flush() {
 
     _fl_step "2/7" "Removing virtual interfaces"
     local iface found=0
-    while IFS= read -r iface; do
-      [[ -n "$iface" ]] || continue
+    while read -r iface; do
       found=1
       _fl_info "removing $iface"
       sudo ip link set "$iface" down 2>/dev/null
@@ -3763,10 +3029,7 @@ flush() {
     _fl_step "6/7" "Checking default route"
     if ! ip route | grep -q default; then
       _fl_warn "default route missing, restoring"
-      if [[ -f "$STATE_DIR/default_route" ]]; then
-        # shellcheck disable=SC2046
-        sudo ip route add $(<"$STATE_DIR/default_route") 2>/dev/null
-      fi
+      [[ -f "$STATE_DIR/default_route" ]] && sudo ip route add $(<"$STATE_DIR/default_route") 2>/dev/null
       local PRIMARY
       PRIMARY=$(cat "$STATE_DIR/primary_iface" 2>/dev/null \
                 || ip -o link show | grep -v lo | awk -F': ' '{print $2; exit}')
@@ -3824,12 +3087,10 @@ flush() {
            _fl_save _fl_restore _fl_status 2>/dev/null
 }
 
-
 # ==============================================================================
-# QUICK DEV SERVERS  (serve the current directory; default port 3000)
+# QUICK DEV SERVERS
 # ==============================================================================
 
-# pyserver [port]   Python static server for the current directory
 pyserver() {
     if [[ "$1" == -h || "$1" == --help ]]; then
         _usage "pyserver" "Serve the current directory with Python's built-in HTTP server." \
@@ -3841,7 +3102,6 @@ pyserver() {
     python3 -m http.server "${1:-3000}"
 }
 
-# jsserver [port]   Node static server (npx downloads http-server on first run)
 jsserver() {
     if [[ "$1" == -h || "$1" == --help ]]; then
         _usage "jsserver" "Serve the current directory with http-server (via npx)." \
@@ -3853,7 +3113,6 @@ jsserver() {
     npx --yes http-server -p "${1:-3000}"
 }
 
-# rustserver [port]   miniserve static server (needs: cargo install miniserve)
 rustserver() {
     if [[ "$1" == -h || "$1" == --help ]]; then
         _usage "rustserver" "Serve the current directory with miniserve (cargo install miniserve)." \
@@ -3865,7 +3124,6 @@ rustserver() {
     miniserve -p "${1:-3000}" .
 }
 
-# phpserver [port]   PHP built-in dev server, listens on all interfaces
 phpserver() {
     if [[ "$1" == -h || "$1" == --help ]]; then
         _usage "phpserver" "Start PHP's built-in server for the current directory on 0.0.0.0." \
@@ -3877,561 +3135,28 @@ phpserver() {
     php -S "0.0.0.0:${1:-3000}"
 }
 
-
 # ==============================================================================
-# SYSTEM MONITOR: syscheck
-#     Live dashboard: CPU, memory, swap/zram, disk, network, top processes.
-#     Usage: syscheck [interval_seconds=2] [rows=8]
-#     Keys:  q quit · g group/ungroup · c sort cpu/mem · +/- rows
+# SYSTEM MONITOR: syscheck [interval=2] [rows=8]    (Ctrl+C to stop)
 # ==============================================================================
 
-_syscheck_frame() {
-  local dir=$1 rows=$2 cols=$3 mode=$4 group=$5 iv=$6 hz=$7 nrows=$8
-  {
-    cat "$dir/state"
-    echo "T0 $(date +%s.%N)"
-    awk '/^cpu/ {print "C", $0}' /proc/stat
-    awk '{print "LA", $1, $2, $3}' /proc/loadavg
-    awk '{print "UP", $1}' /proc/uptime
-    awk 'NR>2 {gsub(/:/," "); print "N", $0}' /proc/net/dev
-    free -b | sed 's/^/F /'
-    zramctl --bytes --noheadings --raw -o NAME,ALGORITHM,DISKSIZE,DATA,COMPR,TOTAL 2>/dev/null | sed 's/^/Z /'
-    swapon --show=NAME,TYPE,SIZE,USED,PRIO --bytes --noheadings --raw 2>/dev/null | sed 's/^/S /'
-    df -B1 --output=size,used,target -x tmpfs -x devtmpfs -x squashfs -x overlay -x efivarfs 2>/dev/null | awk 'NR>1 {print "D", $0}'
-    find -L /sys/class/thermal -maxdepth 2 -name temp -type f -exec cat {} + 2>/dev/null | sed 's/^/TT /'
-    find /sys/class/power_supply -maxdepth 1 -name 'BAT*' -exec sh -c 'echo "BB $(cat "$1/capacity") $(cat "$1/status")"' _ {} \; 2>/dev/null
-    grep -H '^some' /proc/pressure/cpu /proc/pressure/memory /proc/pressure/io 2>/dev/null |
-      awk '{n=split($1,a,"/"); sub(/:.*/,"",a[n]); split($2,v,"="); print "PR", a[n], v[2]}'
-    command -v systemctl >/dev/null && systemctl --failed --no-legend --plain 2>/dev/null | awk 'END {print "FU", NR}'
-    ps -eo pid=,rss=,etime=,args= 2>/dev/null | sed 's/^ */P /'
-    cat /proc/[0-9]*/stat 2>/dev/null | sed 's/^/K /'
-  } | awk -v host="$(hostname)" -v now="$(date +%H:%M:%S)" -v rows="$rows" -v cols="$cols" \
-          -v mode="$mode" -v group="$group" -v iv="$iv" -v hz="$hz" -v nrows="$nrows" -v sf="$dir/state.new" '
-  function human(b) { return b >= 2^30 ? sprintf("%.1fG", b/2^30) : b >= 2^20 ? sprintf("%.0fM", b/2^20) : sprintf("%.0fK", b/1024) }
-  function rate(b)  { return b >= 2^20 ? sprintf("%.1f MB/s", b/2^20) : sprintf("%.0f KB/s", b/1024) }
-  function dur(s,   d, h, m) { d = int(s/86400); h = int(s%86400/3600); m = int(s%3600/60); return (d ? d "d " : "") (h || d ? h "h " : "") m "m" }
-  function col(f) { return f < .6 ? G : f < .85 ? Y : Rd }
-  function bar(f, w,   i, n, s) {
-    if (f > 1) f = 1; if (f < 0) f = 0
-    n = int(f*w + 0.5); s = col(f)
-    for (i = 1; i <= w; i++) { if (i == n+1) s = s D; s = s (i <= n ? "█" : "░") }
-    return s Z0
-  }
-  function mbar(f, w,   i, n, s) {
-    n = int(f*w + 0.5); s = (f > .8 ? M : f > .5 ? Bl : C)
-    for (i = 1; i <= w; i++) { if (i == n+1) s = s D; s = s (i <= n ? "█" : "░") }
-    return s Z0
-  }
-  function push(str, v,   a, k, i, o) {
-    k = split(str " " v, a, " "); o = ""
-    for (i = (k > W ? k-W+1 : 1); i <= k; i++) o = o (o == "" ? "" : " ") a[i]
-    return o
-  }
-  function smax(str,   a, k, i, m) { k = split(str, a, " "); m = 0; for (i = 1; i <= k; i++) if (a[i]+0 > m) m = a[i]+0; return m }
-  function spark(str, mx,   a, k, i, s, v) {
-    k = split(str, a, " "); s = ""; if (mx <= 0) mx = 1
-    for (i = 1; i <= k; i++) { v = a[i]/mx; if (v > 1) v = 1; s = s sp[int(v*7.999)+1] }
-    return s
-  }
-  function emit(s) { L[++nl] = s }
-  function sect(s) { emit(""); emit("  " B C s Z0 " " D "────────────────────────────────────────" Z0) }
-  function pline(label, f, text) { emit(sprintf("  %s%-6s%s %s %s%3.0f%%%s  %s", B, label, Z0, bar(f, 24), B, f*100, Z0, text)) }
-  function base(p,   a, k) { k = split(p, a, "/"); return a[k] }
-
-  BEGIN { Z0="\033[0m"; D="\033[2m"; B="\033[1m"; G="\033[32m"; Y="\033[33m"; Rd="\033[31m"; C="\033[36m"; M="\033[35m"; Bl="\033[34m"
-          split("▁ ▂ ▃ ▄ ▅ ▆ ▇ █", sp, " "); W = 30 }
-
-  $1=="T0" { t0=$2 }
-  $1=="PT" { pt=$2; havep=1 }
-  $1=="PN" { prx=$2; ptx=$3 }
-  $1=="PK" { pk[$2]=$3 }
-  $1=="HC" { hc=substr($0,4) }  $1=="HM" { hm=substr($0,4) }
-  $1=="HR" { hr=substr($0,4) }  $1=="HT" { ht=substr($0,4) }
-  $1=="PC" { t=0; for (i=3;i<=10;i++) t+=$i; ptot[$2]=t; pidle[$2]=$6+$7 }
-  $1=="C"  { t=0; for (i=3;i<=10;i++) t+=$i; ctot[$2]=t; cidle[$2]=$6+$7
-             if ($2!="cpu") { nc++; cname[nc]=$2 }
-             print "P" $0 > sf }
-  $1=="N" && $2 !~ /^(lo$|veth|docker|br-)/ { rx+=$3; tx+=$11 }
-  $1=="LA" { l1=$2; l5=$3; l15=$4 }
-  $1=="UP" { upt=$2 }
-  $1=="TT" { if ($2/1000 > tmax) tmax=$2/1000 }
-  $1=="BB" { bcap=$2; bst=$3 }
-  $1=="PR" { psi[$2]=$3; haspsi=1 }
-  $1=="FU" { fu=$2; hasfu=1 }
-  $1=="F" && $2=="Mem:"  { mt=$3; mu=$4; mc=$7; ma=$8 }
-  $1=="F" && $2=="Swap:" { st=$3; su=$4 }
-  $1=="Z" { zn++; zname[zn]=$2; zalg[zn]=$3; zsize[zn]=$4; zdata[zn]=$5; zcomp[zn]=$6; ztot[zn]=$7 }
-  $1=="S" { sn++; sname[sn]=$2; stype[sn]=$3; ssize[sn]=$4; sused[sn]=$5; sprio[sn]=$6 }
-  $1=="D" && $2>0 { k=$2 "," $3; if (!(k in dseen)) { dseen[k]=1; dn++; dsize[dn]=$2; dused[dn]=$3; tg=$4; for (i=5;i<=NF;i++) tg=tg " " $i; dtgt[dn]=tg } }
-  $1=="K" { ln=substr($0,3); i=index(ln," ("); id=substr(ln,1,i-1)
-            if (match(ln, /\) [^)]*$/)) { split(substr(ln,RSTART+2), kf, " "); tk[id]=kf[12]+kf[13] }
-            print "PK " id " " tk[id] > sf }
-  $1=="P" { pn++; ppid[pn]=$2; prss[pn]=$3; pet[pn]=$4
-            exe=$5; name = (exe ~ /^\//) ? base(exe) : exe
-            if (name ~ /^(python[0-9.]*|node|java|ruby|perl|bash|sh|zsh)$/ && $6 != "" && $6 !~ /^-/) name = name " " base($6)
-            ct=""
-            if ($0 ~ /-contentproc/) ct=$NF
-            else if (match($0, /--type=[a-zA-Z-]+/)) ct=substr($0, RSTART+7, RLENGTH-7)
-            pname[pn]=name; ptype[pn]=ct }
-
-  END {
-    dt = (havep && t0 > pt) ? t0 - pt : 0
-
-    # ---- header ----
-    emit("")
-    emit(sprintf("  %s%s%s%s  %s·  %s  ·  up %s%s", B, C, host, Z0, D, now, dur(upt), Z0))
-    s = sprintf("  %sload%s %s%s %s %s%s", D, Z0, (l1/nc < .7 ? G : l1/nc < 1 ? Y : Rd), l1, l5, l15, Z0)
-    if (tmax > 0) s = s sprintf("  %s·%s  %s%d°C%s", D, Z0, (tmax < 65 ? G : tmax < 80 ? Y : Rd), tmax, Z0)
-    if (bcap != "") s = s sprintf("  %s·%s  bat %s%% %s%s%s", D, Z0, bcap, D, tolower(bst), Z0)
-    if (hasfu) s = s sprintf("  %s·%s  %s%d failed unit%s%s", D, Z0, (fu > 0 ? Rd : D), fu, (fu == 1 ? "" : "s"), Z0)
-    emit(s)
-    if (haspsi) emit(sprintf("  %spressure%s  cpu %s%s%%%s  mem %s%s%%%s  io %s%s%%%s  %s(stall avg10)%s",
-        D, Z0, (psi["cpu"] < 5 ? G : psi["cpu"] < 20 ? Y : Rd), psi["cpu"], Z0,
-        (psi["memory"] < 5 ? G : psi["memory"] < 20 ? Y : Rd), psi["memory"], Z0,
-        (psi["io"] < 5 ? G : psi["io"] < 20 ? Y : Rd), psi["io"], Z0, D, Z0))
-
-    # ---- cpu ----
-    f = 0
-    if (havep && ctot["cpu"] > ptot["cpu"]) f = 1 - (cidle["cpu"]-pidle["cpu"])/(ctot["cpu"]-ptot["cpu"])
-    if (f < 0) f = 0
-    if (havep) hc = push(hc, f*100)
-    print "HC " hc > sf
-    sect("CPU")
-    pline("CPU", f, sprintf("%s%d threads%s   %s%s%s", D, nc, Z0, C, spark(hc, 100), Z0))
-    s = ""
-    for (i = 1; i <= nc; i++) { k = cname[i]; f = 0
-      if (havep && ctot[k] > ptot[k]) f = 1 - (cidle[k]-pidle[k])/(ctot[k]-ptot[k])
-      if (f < 0) f = 0; if (f > 1) f = 1
-      s = s col(f) sp[int(f*7.999)+1] Z0 }
-    emit(sprintf("  %s%-6s%s %s", B, "cores", Z0, s))
-
-    # ---- memory ----
-    sect("MEMORY")
-    f = mt ? mu/mt : 0
-    hm = push(hm, f*100); print "HM " hm > sf
-    pline("RAM", f, sprintf("%7s / %-7s %s· avail %s · cache %s%s  %s%s%s", human(mu), human(mt), D, human(ma), human(mc), Z0, C, spark(hm, 100), Z0))
-    if (st > 0) pline("Swap", su/st, sprintf("%7s / %-7s", human(su), human(st)))
-    else emit(sprintf("  %s%-6s%s %soff%s", B, "Swap", Z0, D, Z0))
-    for (i = 1; i <= zn; i++) {
-      r = zcomp[i] ? zdata[i]/zcomp[i] : 0
-      pline(base(zname[i]), zsize[i] ? zdata[i]/zsize[i] : 0, sprintf("%7s / %-7s %s%s · %.1f:1 · uses %s real RAM%s", human(zdata[i]), human(zsize[i]), D, zalg[i], r, human(ztot[i]), Z0))
-    }
-    for (i = 1; i <= sn; i++) if (sname[i] !~ /zram/)
-      pline(base(sname[i]), ssize[i] ? sused[i]/ssize[i] : 0, sprintf("%7s / %-7s %s%s · prio %s%s", human(sused[i]), human(ssize[i]), D, stype[i], sprio[i], Z0))
-
-    # ---- disk ----
-    if (dn) {
-      sect("DISK")
-      for (i = 1; i <= dn && i <= 5; i++) { tg = dtgt[i]; if (length(tg) > 6) tg = substr(tg, length(tg)-5)
-        pline(tg, dused[i]/dsize[i], sprintf("%7s / %-7s %s%s%s", human(dused[i]), human(dsize[i]), D, dtgt[i], Z0)) }
-    }
-
-    # ---- network ----
-    rr = 0; tr = 0
-    if (havep && dt > 0) { rr = (rx-prx)/dt; tr = (tx-ptx)/dt; if (rr < 0) rr = 0; if (tr < 0) tr = 0
-      hr = push(hr, rr); ht = push(ht, tr) }
-    print "PN " rx " " tx > sf; print "HR " hr > sf; print "HT " ht > sf; print "PT " t0 > sf
-    mr = smax(hr); if (mr < 10240) mr = 10240
-    mtx = smax(ht); if (mtx < 10240) mtx = 10240
-    sect("NETWORK")
-    emit(sprintf("  %s↓ %-11s%s %s%s%s", C, rate(rr), Z0, C, spark(hr, mr), Z0))
-    emit(sprintf("  %s↑ %-11s%s %s%s%s   %ssince boot: ↓ %s  ↑ %s%s", M, rate(tr), Z0, M, spark(ht, mtx), Z0, D, human(rx), human(tx), Z0))
-
-    # ---- processes ----
-    ne = 0
-    for (i = 1; i <= pn; i++) {
-      id = ppid[i]; c = 0
-      if (havep && dt > 0 && (id in pk) && (id in tk)) c = (tk[id]-pk[id])/hz/dt*100
-      if (c < 0) c = 0
-      if (group) { key = pname[i]; if (!(key in gi)) { gi[key] = ++ne; en[ne] = key }; g = gi[key] }
-      else { g = ++ne; en[g] = pname[i] (ptype[i] != "" ? " · " ptype[i] : ""); eid[g] = id; eet[g] = pet[i] }
-      er[g] += prss[i]; ec[g] += c; ek[g]++
-    }
-    avail = rows - 1 - nl - 4; if (nrows > avail) nrows = avail; if (nrows < 3) nrows = 3
-    top = nrows < ne ? nrows : ne; mx = 0
-    for (r = 1; r <= top; r++) {
-      b = 0; bv = -1
-      for (g = 1; g <= ne; g++) if (!used[g]) { v = (mode == "cpu") ? ec[g] : er[g]; if (v > bv) { bv = v; b = g } }
-      used[b] = 1; ord[r] = b; if (er[b] > mx) mx = er[b]
-    }
-    sect(sprintf("TOP %d · by %s%s", top, (mode == "cpu" ? "cpu" : "memory"), (group ? " · grouped" : "")))
-    emit(sprintf("  %s%-7s %6s %6s  %-12s %7s %10s  %s%s", D, (group ? "COUNT" : "PID"), "CPU", "MEM", "", "RSS", (group ? "" : "UP"), "PROCESS", Z0))
-    w = cols - 58; if (w < 10) w = 10
-    for (r = 1; r <= top; r++) { g = ord[r]
-      cc = ec[g] >= 50 ? Rd : ec[g] >= 15 ? Y : G
-      emit(sprintf("  %s%-7s%s %s%5.1f%%%s %5.1f%%  %s %7s %s%10s%s  %s%s%s",
-        D, (group ? "x" ek[g] : eid[g]), Z0, cc, ec[g], Z0, (mt ? er[g]*1024/mt*100 : 0),
-        mbar(mx ? er[g]/mx : 0, 12), human(er[g]*1024), D, (group ? "" : eet[g]), Z0, B, substr(en[g], 1, w), Z0))
-    }
-    emit("")
-    emit(sprintf("  %sq quit · g group/ungroup · c sort cpu/mem · +/- rows · every %ss%s", D, iv, Z0))
-
-    lim = rows - 1; if (lim > nl) lim = nl
-    for (i = 1; i <= lim; i++) printf "%s\033[K\n", L[i]
-    printf "\033[J"
-  }'
-  mv -f "$dir/state.new" "$dir/state" 2>/dev/null
-}
-
-# syscheck [interval=2] [rows=8]   live system dashboard (q to quit)
 syscheck() {
   if [[ "$1" == -h || "$1" == --help ]]; then
-    _usage "syscheck" "Live dashboard: CPU, memory, swap, disk, network and top processes." \
+    _usage "syscheck" "Live CPU, memory, swap, disk and top processes. Refreshes until Ctrl+C." \
       "syscheck [interval=2] [rows=8]" \
-      "syscheck        # refresh every 2s, 8 process rows" \
-      "syscheck 1 12   # refresh every 1s, 12 process rows"
-    printf '\nKeys: q quit · g group/ungroup · c sort cpu/mem · +/- rows\n'
+      "syscheck        # every 2s, 8 processes" \
+      "syscheck 1 15   # every 1s, 15 processes"
     return 0
   fi
-  local interval="${1:-2}" nrows="${2:-8}" mode=mem group=1 key rows cols
-  local hz; hz=$(getconf CLK_TCK 2>/dev/null || echo 100)
-  local dir; dir=$(mktemp -d) || return
-  : > "$dir/state"
-  _syscheck_frame "$dir" 40 100 "$mode" "$group" "$interval" "$hz" "$nrows" >/dev/null
-  tput smcup; tput civis; stty -echo 2>/dev/null
-  trap 'tput cnorm; tput rmcup; stty echo 2>/dev/null; rm -rf "$dir"; trap - INT; return' INT
-  sleep 0.4
+  local iv="${1:-2}" rows="${2:-8}"
   while true; do
-    rows=$(tput lines); cols=$(tput cols)
-    tput cup 0 0
-    _syscheck_frame "$dir" "$rows" "$cols" "$mode" "$group" "$interval" "$hz" "$nrows"
-    key=""
-    read -rsn1 -t "$interval" key
-    case $key in
-      q|Q) break ;;
-      g)   group=$(( 1 - group )) ;;
-      c)   [[ $mode == mem ]] && mode=cpu || mode=mem ;;
-      +|=) nrows=$(( nrows + 1 )) ;;
-      -|_) (( nrows > 3 )) && nrows=$(( nrows - 1 )) ;;
-    esac
-  done
-  tput cnorm; tput rmcup; stty echo 2>/dev/null; rm -rf "$dir"; trap - INT
-}
-
-
-# ==============================================================================
-# FORMAT
-# ==============================================================================
-# pretty: auto-detect and pretty-print whatever comes in on stdin.
-# Usage:  ls -l | pretty     curl -s URL | pretty     pretty < file
-
-pretty() {
-  if [[ "$1" == -h || "$1" == --help ]]; then
-    _usage "pretty" "Auto-detect JSON, XML/HTML, CSV/TSV, YAML or text on stdin and pretty-print it." \
-      "<something> | pretty   or   pretty < file" \
-      "curl -s https://api.github.com | pretty" \
-      "cat data.csv | pretty" \
-      "pretty < config.yaml"
-    return 0
-  fi
-  local tmp first
-  tmp=$(mktemp) || return 1
-  cat > "$tmp"
-  [ -s "$tmp" ] || { rm -f "$tmp"; return 0; }
-
-  local color=""
-  [ -t 1 ] && color=1
-  have() { command -v "$1" >/dev/null 2>&1; }
-
-  first=$(tr -d ' \t\r\n' < "$tmp" | head -c1)
-
-  # ---- JSON ----
-  if [ "$first" = "{" ] || [ "$first" = "[" ]; then
-    if have jq && jq -e . < "$tmp" >/dev/null 2>&1; then
-      if [ -n "$color" ]; then jq -C . < "$tmp"; else jq . < "$tmp"; fi
-      rm -f "$tmp"; return
-    elif have python3 && python3 -m json.tool < "$tmp" 2>/dev/null; then
-      rm -f "$tmp"; return
-    fi
-  fi
-
-  # ---- HTML / XML ----
-  if [ "$first" = "<" ]; then
-    if grep -qiE '<!doctype html|<html' "$tmp"; then
-      if have xmllint; then
-        xmllint --html --format "$tmp" 2>/dev/null && { rm -f "$tmp"; return; }
-      fi
-    else
-      if have xmllint; then
-        xmllint --format "$tmp" 2>/dev/null && { rm -f "$tmp"; return; }
-      fi
-    fi
-    if have python3; then
-      python3 -c 'import sys,xml.dom.minidom as m;print(m.parseString(sys.stdin.read()).toprettyxml(indent="  "))' < "$tmp" 2>/dev/null && { rm -f "$tmp"; return; }
-    fi
-  fi
-
-  # ---- CSV / TSV (consistent delimiter count across first lines) ----
-  local delim
-  for delim in $'\t' ',' '|' ';'; do
-    if awk -v d="$delim" '
-        NR<=5 { n=gsub(d,d); if (NR==1) c=n; else if (n!=c) bad=1 }
-        END { exit !(c>0 && NR>=2 && !bad) }' "$tmp"; then
-      if have column; then
-        column -s "$delim" -t < "$tmp"
-        rm -f "$tmp"; return
-      fi
-    fi
-  done
-
-  # ---- YAML-ish ----
-  if grep -qE '^[[:space:]]*[A-Za-z_][A-Za-z0-9_.-]*:[[:space:]]' "$tmp" && have bat; then
-    bat --plain --language yaml --color=always < "$tmp" 2>/dev/null && { rm -f "$tmp"; return; }
-  fi
-
-  # ---- Fallback: plain text ----
-  if have bat && [ -n "$color" ]; then
-    bat --plain --paging=never < "$tmp"
-  else
-    cat "$tmp"
-  fi
-  rm -f "$tmp"
-}
-
-
-# ==============================================================================
-# DEV TOOLS & PATH
-#   (every entry is guarded, so a missing tool never prints an error at startup)
-# ==============================================================================
-
-export PATH="$HOME/.local/share/gem/ruby/3.4.0/bin:$PATH"
-[[ -x /home/linuxbrew/.linuxbrew/bin/brew ]] && eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv bash)"
-[[ -s $HOME/.bun/_bun ]]   && source "$HOME/.bun/_bun"
-[[ -f $HOME/.local/bin/env ]] && . "$HOME/.local/bin/env"
-export PATH="$PATH:/var/lib/snapd/snap/bin:/usr/local/go/bin:$HOME/go/bin:$HOME/.config/.foundry/bin"
-export PATH="$HOME/.opencode/bin:$PATH"
-
-# --- nvm, lazy-loaded (nvm.sh alone costs 200-500 ms per shell) ---------------
-# The newest installed node is put on PATH so node/npm work immediately; the
-# real nvm only loads the first time you type `nvm`.
-export NVM_DIR="$HOME/.config/nvm"
-_nv_latest=$(ls -d "$NVM_DIR"/versions/node/*/ 2>/dev/null | sort -V | tail -n1)
-[[ -n "$_nv_latest" ]] && export PATH="${_nv_latest%/}/bin:$PATH"
-unset _nv_latest
-nvm() {
-  unset -f nvm
-  [[ -s $NVM_DIR/nvm.sh ]] && . "$NVM_DIR/nvm.sh"
-  [[ -s $NVM_DIR/bash_completion ]] && . "$NVM_DIR/bash_completion"
-  nvm "$@"
-}
-
-# gofetch [-v] <module>[@version]   show the latest (or a given) version of a Go module
-gofetch() {
-  if [ -z "$1" ] || [ "$1" = -h ] || [ "$1" = --help ]; then
-    _usage "gofetch" "Show the latest (or a given) version of a Go module." \
-      "gofetch [-v] <module>[@version]" \
-      "gofetch github.com/fadedreams/gofuzzymind@v0.1.0" \
-      "gofetch https://github.com/fadedreams/gofuzzymind@v0.1.0" \
-      "gofetch -v github.com/fadedreams/gofuzzymind     # list all versions"
-    return 1
-  fi
-
-  local list_versions=0
-  if [ "$1" = "-v" ]; then
-    list_versions=1
-    shift
-  fi
-
-  local arg="$1"
-
-  # strip scheme and pkg.go.dev prefix
-  arg="${arg#http://}"
-  arg="${arg#https://}"
-  arg="${arg#pkg.go.dev/}"
-  arg="${arg%/}"
-
-  if [ "$list_versions" -eq 1 ]; then
-    GOPROXY=https://proxy.golang.org GO111MODULE=on go list -m -versions "${arg%%@*}"
-    return
-  fi
-
-  case "$arg" in
-    *@*) ;;
-    *) arg="$arg@latest" ;;
-  esac
-
-  GOPROXY=https://proxy.golang.org GO111MODULE=on go list -m "$arg"
-}
-
-# npmnc <args>   npm install using a temporary cache in /tmp
-npmnc() {
-  if [[ "$1" == -h || "$1" == --help ]]; then
-    _usage "npmnc" "Run npm install with a /tmp cache (useful when ~/.npm is broken or full)." \
-      "npmnc <npm install args>" \
-      "npmnc express" \
-      "npmnc -D typescript"
-    return 0
-  fi
-  npm install "$@" --cache /tmp/npm-cache
-}
-
-# toolv   print the installed version of common languages and tools
-toolv() {
-  if [[ "$1" == -h || "$1" == --help ]]; then
-    _usage "toolv" "Print the version of python, php, rust, cargo, java, ruby, g++, gcc, node and go." \
-      "toolv" \
-      "toolv"
-    return 0
-  fi
-  local name cmd entry
-
-  local tools=(
-    "python|python3 --version"
-    "php|php --version"
-    "rust|rustc --version"
-    "cargo|cargo --version"
-    "java|java -version"
-    "ruby|ruby --version"
-    "c++|g++ --version"
-    "gcc|gcc --version"
-    "node|node --version"
-    "go|go version"
-  )
-
-  for entry in "${tools[@]}"; do
-    name="${entry%%|*}"
-    cmd="${entry#*|}"
-
-    if command -v "${cmd%% *}" >/dev/null 2>&1; then
-      printf "%-8s %s\n" "$name" "$($cmd 2>&1 | head -n1)"
-    else
-      printf "%-8s %s\n" "$name" "not installed"
-    fi
+    clear
+    echo "== $(hostname) · $(date +%T) · load: $(cut -d' ' -f1-3 /proc/loadavg) · up: $(uptime -p)"
+    echo; echo "== Memory"; free -h
+    echo; echo "== Swap";   swapon --show 2>/dev/null || echo "no swap"
+    echo; echo "== Disk";   df -h -x tmpfs -x devtmpfs -x squashfs -x overlay 2>/dev/null
+    echo; echo "== Top processes"
+    ps -eo pid,user,pcpu,pmem,etime,comm --sort=-pcpu | head -n $((rows + 1))
+    sleep "$iv"
   done
 }
 
-# OPM helpers (run inside the OpenResty docker image)
-_OPM_IMG=openresty/openresty:bookworm-fat
-
-# opm-build [args]   build an OPM package in the current directory (runs in docker)
-opm-build() {
-  if [[ "$1" == -h || "$1" == --help ]]; then
-    _usage "opm-build" "Build the OPM package in the current directory inside the OpenResty container." \
-      "opm-build [opm args]" \
-      "opm-build"
-    return 0
-  fi
-  docker run --rm \
-    -v "$PWD":/work -w /work \
-    -v ~/.opmrc:/root/.opmrc \
-    "$_OPM_IMG" opm build "$@"
-}
-
-# opm-upload [args]   upload the current package to opm.openresty.org (interactive)
-opm-upload() {
-  if [[ "$1" == -h || "$1" == --help ]]; then
-    _usage "opm-upload" "Upload the package in the current directory to OPM (needs ~/.opmrc)." \
-      "opm-upload [opm args]" \
-      "opm-upload"
-    return 0
-  fi
-  docker run --rm -it \
-    -v "$PWD":/work -w /work \
-    -v ~/.opmrc:/root/.opmrc \
-    "$_OPM_IMG" opm upload "$@"
-}
-
-# opm-get [author]   install every OPM package published by an author
-opm-get() {
-  if [[ "$1" == -h || "$1" == --help ]]; then
-    _usage "opm-get" "Install every OPM package whose name starts with <author>/." \
-      "opm-get [author=fadedreams]" \
-      "opm-get" \
-      "opm-get fadedreams"
-    return 0
-  fi
-  docker run --rm "$_OPM_IMG" sh -c '
-    for p in $(opm search "$1" | grep -o "^[^ ]*/[^ ]*" | grep "^$1/"); do
-      opm get "$p"
-    done' sh "${1:-fadedreams}"
-}
-
-# opm-get-uploads [author]   list recent OPM uploads by an author (from the website)
-opm-get-uploads() {
-  if [[ "$1" == -h || "$1" == --help ]]; then
-    _usage "opm-get-uploads" "List recent package uploads for an author from opm.openresty.org." \
-      "opm-get-uploads [author=fadedreams]" \
-      "opm-get-uploads" \
-      "opm-get-uploads someone"
-    return 0
-  fi
-  local who="${1:-fadedreams}"
-  curl -fsSL https://opm.openresty.org/uploads \
-    | sed 's/<[^>]*>/\n/g' \
-    | grep -v '^[[:space:]]*$' \
-    | grep -i -A4 "$who/" \
-    | head -40
-}
-
-
-# ==============================================================================
-# PROFILERS
-#   profx [-t seconds] [-l lang] <command...>
-#   One entry point for all profilers. Flags go BEFORE the command.
-#   Output: a report_<lang>_<timestamp>.txt in the current folder.
-#
-#   The per-language helpers (_prof_node, _prof_go, _prof_py, _prof_php,
-#   _prof_java, _prof_rust, _prof_cpp) are NOT defined in this file. Keep them
-#   in a separate file, which is sourced here if present.
-# ==============================================================================
-
-[[ -f "$HOME/.config/bash/profilers.bash" ]] && source "$HOME/.config/bash/profilers.bash"
-
-# profx [-t seconds] [-l lang] <command...>   profile a running program
-profx() {
-  if [[ "$1" == -h || "$1" == --help ]]; then
-    _usage "profx" "Profile a program; press Ctrl+C (or wait for -t) to stop and write a report." \
-      "profx [-t seconds] [-l node|go|py|php|java|rust|cpp] <command> [args...]" \
-      "profx node server.js" \
-      "profx -t 30 go run ." \
-      "profx python3 app.py" \
-      "profx php -S localhost:5050 server.php" \
-      "profx java -jar app.jar" \
-      "profx ./target/release/myserver" \
-      "profx ./server"
-    return 0
-  fi
-  local lang="" tflag=()
-
-  while [ $# -gt 0 ]; do
-    case "$1" in
-      -t) tflag=(-t "$2"); shift 2 ;;
-      -l) lang="$2"; shift 2 ;;
-      *)  break ;;
-    esac
-  done
-
-  if [ $# -eq 0 ]; then
-    _usage "profx" "Profile a program (flags go BEFORE the command)." \
-      "profx [-t seconds] [-l node|go|py|php|java|rust|cpp] <command> [args...]"
-    return 1
-  fi
-
-  if [ -z "$lang" ]; then
-    case "${1##*/}" in
-      node|nodejs)               lang=node ;;
-      go)                        lang=go ;;
-      python|python[0-9]*|pypy*) lang=py ;;
-      php|php[0-9]*)             lang=php ;;
-      java)                      lang=java ;;
-      *)
-        if [[ "$1" == */target/release/* || "$1" == */target/debug/* ]]; then
-          lang=rust
-        elif command -v go >/dev/null && go version -m "$1" >/dev/null 2>&1; then
-          lang=go
-        else
-          lang=cpp
-        fi ;;
-    esac
-  fi
-
-  case "$lang" in
-    node|go|py|php|java|rust|cpp)
-      if ! declare -F "_prof_$lang" >/dev/null; then
-        echo "profx: _prof_$lang is not defined. Source the file that holds the _prof_* helpers." >&2
-        return 1
-      fi
-      "_prof_$lang" "${tflag[@]}" "$@" ;;
-    *) echo "Unknown language '$lang' (use node, go, py, php, java, rust or cpp)" >&2; return 1 ;;
-  esac
-}
