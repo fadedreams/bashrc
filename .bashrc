@@ -718,9 +718,33 @@ io_snapshot() {
 # ==============================================================================
 # UTILITIES
 # ==============================================================================
+# ---------------------------------------------------------------
+# Completion setup (must come before the compdef lines below)
+# ---------------------------------------------------------------
+autoload -Uz compinit
+compinit
 
+# ---------------------------------------------------------------
+# _usage fallback (skipped if you already define your own)
+# _usage <cmd> <description> <synopsis> <example...>
+# ---------------------------------------------------------------
+if (( ! $+functions[_usage] )); then
+  _usage() {
+    local cmd="$1" desc="$2" synopsis="$3"
+    shift 3
+    echo "$cmd: $desc"
+    echo
+    echo "Usage: $synopsis"
+    echo
+    echo "Examples:"
+    printf '  %s\n' "$@"
+  }
+fi
+
+# ---------------------------------------------------------------
 # zip <file|dir> [-p [password]]   create <name>.zip (password-protected with -p)
 #   Anything else (zip -r out.zip dir, zip -h ...) goes straight to the real zip.
+# ---------------------------------------------------------------
 zip() {
   if [[ "$1" == -h || "$1" == --help ]]; then
     _usage "zip" "Zip a file or folder into <name>.zip, optionally with a password." \
@@ -762,8 +786,10 @@ zip() {
   fi
 }
 
+# ---------------------------------------------------------------
 # tar <file|dir> [-p [password]]   create <name>.tar.gz (or .tar.gz.gpg with -p)
 #   Anything else (tar xzf x.tgz, tar -tf ..., etc.) goes straight to the real tar.
+# ---------------------------------------------------------------
 tar() {
   if [[ "$1" == -h || "$1" == --help ]]; then
     _usage "tar" "Pack a file or folder into <name>.tar.gz, optionally encrypted with gpg (AES256)." \
@@ -802,6 +828,30 @@ tar() {
   fi
   [[ -s $out ]] && echo "created $out" || { rm -f "$out"; return 1; }
 }
+
+# ---------------------------------------------------------------
+# Completion for the wrappers
+# ---------------------------------------------------------------
+_tar_wrapper() {
+  if (( CURRENT == 2 )) && [[ $words[2] != -* ]]; then
+    _files                                   # tar <TAB>  -> files/dirs
+  elif (( CURRENT == 3 )) && [[ $words[2] != -* && -e $words[2] ]]; then
+    compadd -- -p                            # tar folder1 <TAB> -> -p
+  else
+    _tar "$@"                                # everything else: real tar completion
+  fi
+}
+compdef _tar_wrapper tar
+
+_zip_wrapper() {
+  if (( CURRENT == 3 )) && [[ $words[2] != -* && -e $words[2] ]]; then
+    compadd -- -p                            # zip folder1 <TAB> -> -p
+  else
+    _zip "$@"                                # everything else: real zip completion
+  fi
+}
+compdef _zip_wrapper zip
+
 
 extract() {
   if [ -f "$1" ]; then
