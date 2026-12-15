@@ -720,6 +720,90 @@ io_snapshot() {
 # UTILITIES
 # ==============================================================================
 
+# zip <file|dir> [-p [password]]   create <name>.zip (password-protected with -p)
+#   Anything else (zip -r out.zip dir, zip -h ...) goes straight to the real zip.
+zip() {
+  if [[ "$1" == -h || "$1" == --help ]]; then
+    _usage "zip" "Zip a file or folder into <name>.zip, optionally with a password." \
+      "zip <file|dir> [-p [password]]" \
+      "zip folder1                # -> folder1.zip" \
+      "zip folder1 -p mypass      # -> folder1.zip, encrypted" \
+      "zip folder1 -p             # asks for the password (not shown, not in history)" \
+      "zip -r out.zip a b         # normal zip usage still works"
+    return 0
+  fi
+
+  # Wrapper mode only for: zip NAME | zip NAME -p | zip NAME -p PASS
+  local simple=0
+  if [[ $1 != -* && -e $1 ]]; then
+    (( $# == 1 )) && simple=1
+    [[ $2 == -p ]] && (( $# <= 3 )) && simple=1
+  fi
+  (( simple )) || { command zip "$@"; return }
+
+  local src="${1%/}" out pass="" pass2=""
+  out="${src:t}.zip"
+  [[ -e $out ]] && { echo "zip: $out already exists" >&2; return 1; }
+
+  if [[ $2 == -p ]]; then
+    pass="$3"
+    if [[ -z $pass ]]; then
+      read -rs "pass?Password: " </dev/tty; echo
+      read -rs "pass2?Again:    " </dev/tty; echo
+      [[ -n $pass && $pass == $pass2 ]] || { echo "zip: passwords empty or differ" >&2; return 1; }
+    fi
+  fi
+
+  if [[ -z $pass ]]; then
+    command zip -r -- "$out" "$src"
+  elif (( $+commands[7z] )); then
+    7z a -tzip -mem=AES256 -p"$pass" -- "$out" "$src"   # real AES-256
+  else
+    command zip -r -P "$pass" -- "$out" "$src"          # ZipCrypto: weak
+  fi
+}
+
+# tar <file|dir> [-p [password]]   create <name>.tar.gz (or .tar.gz.gpg with -p)
+#   Anything else (tar xzf x.tgz, tar -tf ..., etc.) goes straight to the real tar.
+tar() {
+  if [[ "$1" == -h || "$1" == --help ]]; then
+    _usage "tar" "Pack a file or folder into <name>.tar.gz, optionally encrypted with gpg (AES256)." \
+      "tar <file|dir> [-p [password]]" \
+      "tar folder1                # -> folder1.tar.gz" \
+      "tar folder1 -p mypass      # -> folder1.tar.gz.gpg" \
+      "tar folder1 -p             # gpg asks for the passphrase" \
+      "tar xzf x.tgz              # normal tar usage still works"
+    return 0
+  fi
+
+  local simple=0
+  if [[ $1 != -* && -e $1 ]]; then
+    (( $# == 1 )) && simple=1
+    [[ $2 == -p ]] && (( $# <= 3 )) && simple=1
+  fi
+  (( simple )) || { command tar "$@"; return }
+
+  local src="${1%/}" out="${${1%/}:t}.tar.gz"
+
+  if [[ $2 != -p ]]; then
+    [[ -e $out ]] && { echo "tar: $out already exists" >&2; return 1; }
+    command tar czf "$out" -- "$src" && echo "created $out"
+    return
+  fi
+
+  (( $+commands[gpg] )) || { echo "tar: gpg is required for -p" >&2; return 1; }
+  out+=".gpg"
+  [[ -e $out ]] && { echo "tar: $out already exists" >&2; return 1; }
+
+  if [[ -n $3 ]]; then
+    command tar czf - -- "$src" | gpg --batch --yes --symmetric --cipher-algo AES256 \
+      --pinentry-mode loopback --passphrase-fd 3 -o "$out" 3<<<"$3"
+  else
+    command tar czf - -- "$src" | gpg --symmetric --cipher-algo AES256 -o "$out"
+  fi
+  [[ -s $out ]] && echo "created $out" || { rm -f "$out"; return 1; }
+}
+
 extract() {
   if [ -f "$1" ]; then
     echo "==> $1"
