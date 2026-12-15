@@ -1,6 +1,5 @@
 # --- General ------------------------------------------------------------------
 
-alias v="nvim"
 alias vi=vim
 alias py="python3"
 alias docker-compose="docker compose"
