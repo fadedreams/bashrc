@@ -1,3299 +1,2537 @@
-# --- General ------------------------------------------------------------------
-
-alias vi=vim
-alias py="python3"
-alias docker-compose="docker compose"
-alias reload='exec bash'
-alias c='clear'
-
-# --- Safety (ask before overwriting / deleting) -------------------------------
-
-alias rm='rm -I'
-alias cp='cp -i'
-alias mv='mv -i'
-alias mkdir='mkdir -pv'
-
-# --- Helper: usage text -------------------------------------------------------
-
-_usage() {
-  local name="$1" desc="$2"; shift 2
-  printf '%s - %s\n\nUsage:\n' "$name" "$desc"
-  local line
-  for line in "$@"; do printf '  %s\n' "$line"; done
-}
-
-# mkcd <dir>   create a directory (and parents) and cd into it
-mkcd() {
-  if (( $# == 0 )) || [[ "$1" == -h || "$1" == --help ]]; then
-    _usage "mkcd" "Create a directory (with parents) and cd into it." \
-      "mkcd <dir>" \
-      "mkcd projects/new-app  # create and enter" \
-      "mkcd ~/tmp/scratch     # ~ and absolute paths work"
-    return 1
-  fi
-  mkdir -p -- "$1" && cd -- "$1"
-}
-
-# --- Navigation ---------------------------------------------------------------
-
-alias ..='cd ..'
-alias ...='cd ../..'
-alias ....='cd ../../..'
-
-alias mark='pwd > ~/.lastdir'
-alias jump='cd $(cat ~/.lastdir 2>/dev/null || echo ~)'
-
-# --- Listing files ------------------------------------------------------------
-
-alias ls='command ls --color=auto'
-alias l='command ls -CF --color=auto'
-
-# ll: detailed list with octal permissions and risky-permission highlighting.
-ll() {
-    local show_dir_itself=0 limit=0 sort_flag="" by_size=0 reverse=0 want_help=0 spec dir_totals=1
-
-    (( $# )) || want_help=1
-
-    while (( $# )); do
-        if [[ "$1" == "-h" || "$1" == "--help" ]]; then
-            want_help=1
-        elif [[ "$1" == "-D" ]]; then
-            dir_totals=2
-        elif [[ "$1" == "-n" ]]; then
-            dir_totals=0
-        elif [[ "$1" == "-d" ]]; then
-            show_dir_itself=1
-            dir_totals=2
-        elif [[ "$1" =~ ^([0-9]+[ms]?r?|[ms]r?|r)$ ]]; then
-            spec="$1"
-            if [[ "$spec" == *r ]]; then
-                reverse=1
-                spec="${spec%r}"
-            fi
-            case "$spec" in
-                *m) sort_flag="-t" ;;
-                *s) by_size=1 ;;
-            esac
-            limit="${spec%[ms]}"
-            limit="${limit:-0}"
-        elif [[ "$1" == "--" ]]; then
-            shift
-            break
-        else
-            break
-        fi
-        shift
-    done
-
-    if (( want_help )); then
-        _usage "ll" "Long listing with octal permissions and risky-permission highlighting." \
-          "ll [-d] [-D] [-n] [N][m|s][r] [path...]" \
-          "ll .              # list the current directory" \
-          "ll m / ll s       # everything, newest / largest first" \
-          "ll r              # everything, reverse name order" \
-          "ll mr / ll sr     # everything, oldest / smallest first" \
-          "ll 10             # first 10 by name" \
-          "ll 10m            # 10 newest" \
-          "ll 10s            # 10 largest" \
-          "ll 5s /var/log    # 5 largest in /var/log" \
-          "ll -D .           # include folder sizes even in ~ or /" \
-          "ll -n .           # skip folder sizes (faster)" \
-          "ll -d ~/.ssh      # the directory itself and its total size" \
-          "ll .env app.py    # specific files" \
-          "ll ./s            # a file or directory actually named s, m, r, 10..."
-        printf '\nFolder sizes include everything inside; skipped in ~ and / unless -D.\n'
-        printf 'If a big folder is slow, press Ctrl-C and use -n.\n'
-        printf 'Risky permissions are highlighted in red (color terminals only).\n'
-        return 0
-    fi
-
-    local use_color=1
-    if [[ ! -t 1 || -n "$NO_COLOR" ]]; then
-        use_color=0
-    fi
-
-    if (( use_color )); then
-        printf "\033[1;36m%-4s %-3s %-3s %-3s %-4s  %-10s %-10s %7s  %-12s %s\033[0m\n" \
-            TYPE USR GRP OTH MODE OWNER GROUP SIZE DATE NAME
-        printf "\033[2m%-4s %-3s %-3s %-3s %-4s\033[0m\n" "|" rwx rwx rwx oct
-    else
-        printf "%-4s %-3s %-3s %-3s %-4s  %-10s %-10s %7s  %-12s %s\n" \
-            TYPE USR GRP OTH MODE OWNER GROUP SIZE DATE NAME
-        printf "%-4s %-3s %-3s %-3s %-4s\n" "|" rwx rwx rwx oct
-    fi
-
-    (( $# )) || set -- .
-
-    local p
-    local files=() dirs=() ls_opts=(-l)
-    for p in "$@"; do
-        if [[ -d "$p" && "$show_dir_itself" -eq 0 ]]; then
-            dirs+=("$p")
-        else
-            files+=("$p")
-        fi
-    done
-
-    [[ -n "$sort_flag" ]] && ls_opts+=("$sort_flag")
-    (( reverse && ! by_size )) && ls_opts+=(-r)
-
-    {
-        if (( ${#files[@]} )); then
-            printf '@group\n'
-            for p in "${files[@]}"; do
-                if [[ -d "$p" && ! -L "$p" ]] &&
-                   (( dir_totals )) &&
-                   [[ $dir_totals == 2 || ! ( "$p" -ef "$HOME" || "$p" -ef / ) ]]; then
-                    command du -sk -- "$p" 2>/dev/null | command sed 's/^/@du /'
-                fi
-            done
-            command ls -d "${ls_opts[@]}" -- "${files[@]}"
-        fi
-        if (( ${#dirs[@]} )); then
-            for p in "${dirs[@]}"; do
-                printf '@group\n'
-                if (( dir_totals == 1 )) && [[ "$p" -ef "$HOME" || "$p" -ef / ]]; then
-                    printf 'Folder sizes skipped for %s (slow). Use -D to include them.\n' "$p" >&2
-                elif (( dir_totals )); then (
-                    builtin cd -- "$p" >/dev/null 2>&1 &&
-                    command find . -mindepth 1 -maxdepth 1 -type d -exec du -sk {} + 2>/dev/null |
-                        command sed 's/^/@du /'
-                ); fi
-                command ls -A "${ls_opts[@]}" -- "$p"
-            done
-        fi
-    } | awk -v color="$use_color" -v limit="$limit" -v by_size="$by_size" -v reverse="$reverse" '
-    function c(code, s) {
-        return color ? "\033[" code "m" s "\033[0m" : s
-    }
-
-    function oct(t) {
-        return (substr(t,1,1)=="r"?4:0) + \
-               (substr(t,2,1)=="w"?2:0) + \
-               (substr(t,3,1)~/[xst]/?1:0)
-    }
-
-    function human(b, u,i,r) {
-        split("B KB MB GB TB PB",u," ")
-        i=1
-        b+=0
-        while (b>=1024 && i<6) {
-            b/=1024
-            i++
-        }
-        sz_unit=i
-        if (i==1) return b "B"
-        r=(b<10)?sprintf("%.1f",b):sprintf("%.0f",b)
-        sub(/\.0$/,"",r)
-        return r u[i]
-    }
-
-    function secret(n) {
-        if (n ~ /^\.env/) return 1
-        if (n ~ /\.env$/) return 1
-        if (n ~ /\.(pem|key|p12|pfx|jks|keystore|ppk|gpg|asc|kdbx|tfvars|tfstate)$/) return 1
-        if (n ~ /^id_(rsa|dsa|ecdsa|ed25519)$/) return 1
-        if (n ~ /^\.(npmrc|pypirc|netrc|pgpass|my\.cnf|git-credentials|htpasswd|dockercfg|boto|s3cfg|vault_pass)$/) return 1
-        if (n ~ /^(credentials|secrets?|token|kubeconfig|wp-config\.php|service-account.*)(\..*)?$/) return 1
-        return 0
-    }
-
-    function permc(t, is_oth,   out,i,ch) {
-        out=""
-        for (i=1; i<=3; i++) {
-            ch=substr(t,i,1)
-            if      (ch=="r")            out = out c("33", ch)
-            else if (ch=="w")            out = out c(is_oth ? "1;31" : "31", ch)
-            else if (ch=="x")            out = out c(is_oth ? "1;31" : "32", ch)
-            else if (ch ~ /[sStT]/)      out = out c("1;35", ch)
-            else                         out = out c("90", ch)
-        }
-        return out
-    }
-
-    function typec(s,   ty) {
-        ty=substr(s,1,1)
-        if (ty=="d") return c("1;34", s)
-        if (ty=="l") return c("36", s)
-        if (ty=="-") return c("90", s)
-        if (ty=="b" || ty=="c") return c("1;33", s)
-        return c("35", s)
-    }
-
-    function sizec(s, unit, is_dev) {
-        if (is_dev)        return c("35", s)
-        if (unit<=2)       return c("32", s)
-        if (unit==3)       return c("33", s)
-        return c("1;31", s)
-    }
-
-    function flush(   i,j,k,l) {
-        if (by_size) {
-            for (i=2; i<=n; i++) {
-                k=key[i]; l=row[i]
-                for (j=i-1; j>=1 && (reverse ? key[j]>k : key[j]<k); j--) {
-                    key[j+1]=key[j]; row[j+1]=row[j]
-                }
-                key[j+1]=k; row[j+1]=l
-            }
-        }
-        for (i=1; i<=n; i++) {
-            if (limit+0 > 0 && i > limit+0) break
-            print row[i]
-            shown++
-        }
-        total += n
-        n=0
-        split("", du)
-    }
-
-    $0 == "@group" { flush(); next }
-
-    /^@du / {
-        line=substr($0,5)
-        tab=index(line,"\t")
-        dname=substr(line,tab+1)
-        sub(/^\.\//, "", dname)
-        du[dname] = substr(line,1,tab-1) * 1024
-        next
-    }
-
-    $1 == "total" { next }
-
-    {
-        p=$1
-        ty=substr(p,1,1)
-
-        is_device=($5 ~ /,$/)
-        offset=is_device ? 1 : 0
-
-        name=$0
-        for (i=1; i<=8+offset; i++) sub(/^[ \t]*[^ \t]+/, "", name)
-        sub(/^ /, "", name)
-
-        bytes = is_device ? 0 : $5+0
-        if (ty=="d" && (name in du)) bytes=du[name]
-        if (is_device) { sz=$5 $6; sz_unit=0 } else { sz=human(bytes) }
-
-        if (ty=="d" && !(name in du)) {
-            sz="-"; sz_unit=1
-            bytes = reverse ? 1e18 : -1
-        }
-
-        usr=substr(p,2,3)
-        grp=substr(p,5,3)
-        oth=substr(p,8,3)
-
-        mode=oct(usr) oct(grp) oct(oth)
-
-        special=(substr(p,4,1)~/[sS]/?4:0) + \
-                (substr(p,7,1)~/[sS]/?2:0) + \
-                (substr(p,10,1)~/[tT]/?1:0)
-
-        if (special) mode=special mode
-
-        risky=0
-
-        if (ty!="l" && substr(p,9,1)=="w" && !(ty=="d" && substr(p,10,1)~/[tT]/)) risky=1
-
-        if (substr(p,4,1)~/[sS]/ || substr(p,7,1)~/[sS]/) risky=1
-
-        lname=tolower(name)
-        if (ty=="l") sub(/ -> .*/, "", lname)
-        sub(/\/+$/, "", lname)
-        sub(/.*\//, "", lname)
-
-        if (ty!="l" && secret(lname) && (substr(p,5,1)=="r" || substr(p,8,1)=="r")) risky=1
-
-        if (ty=="-" && lname ~ /^id_(rsa|dsa|ecdsa|ed25519)$/ && mode != "600" && mode != "400") risky=1
-
-        is_exec = (ty=="-" && (substr(p,4,1)~/[xs]/ || substr(p,7,1)~/[xs]/ || substr(p,10,1)~/[xt]/))
-
-        mode_fmt = sprintf("%-4s", mode)
-        owner_fmt = sprintf("%-10s", $3)
-        group_fmt = sprintf("%-10s", $4)
-        size_fmt  = sprintf("%7s", sz)
-        date_fmt  = sprintf("%-12s", sprintf("%s %2s %5s",$(6+offset),$(7+offset),$(8+offset)))
-
-        if (risky) {
-            mode_fmt = c("1;31", mode_fmt)
-            name_fmt = c("1;31", name)
-        } else {
-            mode_fmt = c("2", mode_fmt)
-            if      (ty=="d")  name_fmt = c("1;34", name)
-            else if (ty=="l")  name_fmt = c("36", name)
-            else if (is_exec)  name_fmt = c("1;32", name)
-            else if (secret(lname)) name_fmt = c("33", name)
-            else               name_fmt = name
-        }
-
-        owner_fmt = c(($3=="root") ? "1;31" : "33", owner_fmt)
-        group_fmt = c("33", group_fmt)
-        size_fmt  = sizec(size_fmt, sz_unit, is_device)
-        date_fmt  = c("34", date_fmt)
-
-        key[++n]=bytes
-        row[n]=sprintf("%s %s %s %s %s  %s %s %s  %s %s", \
-            typec(sprintf("%-4s", ty)) , permc(usr,0), permc(grp,0), permc(oth,1), mode_fmt, \
-            owner_fmt, group_fmt, size_fmt, date_fmt, name_fmt)
-    }
-
-    END {
-        flush()
-        footer=sprintf("Showing %d of %d item%s", shown, total, total==1 ? "" : "s")
-        print c("2", footer)
-    }'
-}
-
-# lsp: size-sorted listing, dirs first
-lsp() {
-    if [[ "$1" == -h || "$1" == --help ]]; then
-        _usage "lsp" "Like ll, but sorted by size (largest first), directories listed first." \
-          "lsp [dir]" \
-          "lsp               # current directory" \
-          "lsp /var/log      # one directory"
-        return 0
-    fi
-    printf "\033[1;36m%-4s %-3s %-3s %-3s %-4s  %-10s %-10s %-7s %-12s %s\033[0m\n" TYPE USR GRP OTH MODE OWNER GROUP SIZE DATE NAME
-    printf "\033[2m%-4s %-3s %-3s %-3s %-4s\033[0m\n" "|" rwx rwx rwx oct
-    command ls -lAhS "$@" | awk 'function o(t){return (substr(t,1,1)=="r"?4:0)+(substr(t,2,1)=="w"?2:0)+(substr(t,3,1)~/[xst]/?1:0)} function s(n){return (n ~ /^\.env/ || n ~ /\.env$/ || n ~ /\.(pem|key|p12|pfx|jks|keystore|ppk|gpg|asc|kdbx|tfvars|tfstate)$/ || n ~ /^id_(rsa|dsa|ecdsa|ed25519)$/ || n ~ /^\.(npmrc|pypirc|netrc|pgpass|my\.cnf|git-credentials|htpasswd|dockercfg|boto|s3cfg|vault_pass)$/ || n ~ /^(credentials|secrets?|token|kubeconfig|wp-config\.php|service-account.*)(\..*)?$/)} NR>1 {p=$1; ty=substr(p,1,1); name=$9; for(i=10;i<=NF;i++) name=name " " $i; oth=substr(p,8,3); x=substr(oth,3,1); mode=o(substr(p,2,3)) o(substr(p,5,3)) o(oth); sp=(substr(p,4,1)~/[sS]/?4:0)+(substr(p,7,1)~/[sS]/?2:0)+(substr(p,10,1)~/[tT]/?1:0); if (sp) mode=sp mode; d=0; if (ty!="l") { if (substr(p,9,1)=="w" && !(ty=="d" && substr(p,10,1)~/[tT]/)) d=1; if (substr(p,4,1)~/[sS]/ || substr(p,7,1)~/[sS]/) d=1; if (s(tolower(name)) && substr(p,8,1)=="r") d=1 } mp=sprintf("%-4s",mode); if (d) { mp="\033[1;31m" mp "\033[0m"; name="\033[1;31m" name "\033[0m" } if (x=="x" || x=="t") oth=substr(oth,1,2) "\033[1;31m" x "\033[0m"; line=sprintf("%-4s %s %s %s %s  %-10s %-10s %-7s %-12s %s", ty, substr(p,2,3), substr(p,5,3), oth, mp, $3, $4, $5, sprintf("%s %2s %5s",$6,$7,$8), name); if (ty=="d") dd[++nd]=line; else f[++nf]=line} END {for(i=1;i<=nd;i++) print dd[i]; for(i=1;i<=nf;i++) print f[i]}'
-}
-
-# lb: like lsp, without the octal mode column
-lb() {
-    if [[ "$1" == -h || "$1" == --help ]]; then
-        _usage "lb" "Like lsp, without the octal mode column. Sorted by size, dirs first." \
-          "lb [dir]" \
-          "lb          # current directory" \
-          "lb /etc     # another directory"
-        return 0
-    fi
-    printf "\033[1;36m%-4s %-3s %-3s %-3s  %-10s %-10s %-7s %-12s %s\033[0m\n" TYPE USR GRP OTH OWNER GROUP SIZE DATE NAME
-    printf "\033[2m%-4s %-3s %-3s %-3s\033[0m\n" "|" rwx rwx rwx
-    command ls -lAhS "$@" | awk 'NR>1 {p=$1; name=$9; for(i=10;i<=NF;i++) name=name " " $i; line=sprintf("%-4s %s %s %s  %-10s %-10s %-7s %-12s %s", substr(p,1,1), substr(p,2,3), substr(p,5,3), substr(p,8,3), $3, $4, $5, sprintf("%s %2s %5s",$6,$7,$8), name); if (substr(p,1,1)=="d") d[++nd]=line; else f[++nf]=line} END {for(i=1;i<=nd;i++) print d[i]; for(i=1;i<=nf;i++) print f[i]}'
-}
-
-alias lm='command ls --color=auto -lhtA'
-alias lss='command ls --color=auto -lhSA'
-alias ld='command ls --color=auto -d .[!.]*/ */ 2>/dev/null'
-alias lh='command ls --color=auto -d .[!.]*'
-alias lsf='command ls --color=always -lhA | grep -v "^d"'
-alias l@='command ls --color=always -lA | grep "^l"'
-alias lx='find . -maxdepth 1 -type f -executable -exec ls --color=auto -lh {} +'
-alias lt='du -sh .'
-
-# --- Disk usage ---------------------------------------------------------------
-
-alias df='df -h'
-alias dus='command ls -lSh'
-alias dud='du -sh .'
-
-# --- Search / colors ----------------------------------------------------------
-
-alias grep='grep --color=auto'
-command -v colordiff >/dev/null 2>&1 && alias diff='colordiff'
-alias tree="command tree -C -I 'node_modules|dist|.git|.next|.gitignore|.DS_Store|.env|.env.local|.cache|.vscode|.idea|coverage|build|out|tmp|.turbo|.eslintcache'"
-
-# --- Files --------------------------------------------------------------------
-
-alias ff='find . -type f -name'
-alias fdir='find . -type d -name'
-alias tf='tail -f'
-alias count='find . -maxdepth 1 -type f | wc -l'
-
-# --- Git ----------------------------------------------------------------------
-
-alias gd='git diff'
-alias gs='git status'
-alias ga='git add'
-alias gc='git commit'
-alias gp='git push'
-alias gl='git log --oneline --decorate --graph'
-alias gla='git log --oneline --decorate --graph --all'
-
-# --- Docker -------------------------------------------------------------------
-
-alias dsa='docker stop -t 0 $(docker ps -q)'
-alias dps='docker ps --format "table {{.Names}}\t{{.Status}}\t{{.Ports}}"'
-alias dlogs='docker logs -f'
-
-docker_login() {
-  if [[ "$1" == -h || "$1" == --help ]]; then
-    _usage "docker_login" "Log in to Docker Hub. Defaults to fadedreams7." \
-      "docker_login [username]" \
-      "docker_login           # default user" \
-      "docker_login myuser    # another user"
+" ══════════════════════════════════════════════════════════════
+"  .vimrc   (save as ~/.vimrc)
+" ══════════════════════════════════════════════════════════════
+" encoding must be set before scriptencoding so the multibyte
+" characters below (box drawing, icons, bullets) parse correctly.
+set encoding=utf-8
+scriptencoding utf-8
+
+let mapleader = " "
+let maplocalleader = "\\"      " was implicit; make it explicit
+
+command! Farsi silent %y | vnew | setlocal buftype=nofile bufhidden=wipe | silent put | silent 1d | silent %!fribidi --nobreak
+
+" No swap files (set early so it always applies)
+set noswapfile
+set nobackup
+set nowritebackup
+
+" ── Install git / curl (cross-distro) ─────────────────────────
+" vim-plug needs git (to clone plugins) and curl (to download plug.vim).
+" If either is missing, Vim asks once at startup whether to install them.
+" Answer No to skip and carry on with the plain-Vim config.
+" Run :InstallGitCurl any time to retry manually.
+function! s:InstallGitCurl(...) abort
+  let l:ask = a:0 ? a:1 : 0
+  let l:missing = filter(['git', 'curl'], '!executable(v:val)')
+  if empty(l:missing) | return 1 | endif
+
+  if l:ask && confirm('[deps] Missing: ' . join(l:missing, ', ')
+        \ . '. Install now? (may ask for your sudo password)', "&Yes\n&No", 1) != 1
     return 0
-  fi
-  docker login -u "${1:-fadedreams7}"
-}
+  endif
 
-docker_me() {
-  if [[ "$1" == -h || "$1" == --help ]]; then
-    _usage "docker_me" "Show the Docker Hub username stored in your credentials." \
-      "docker_me" \
-      "docker_me"
-    return 0
-  fi
-  local registry="https://index.docker.io/v1/"
-  local helper
-  helper=$(jq -r '.credsStore // empty' ~/.docker/config.json 2>/dev/null)
+  " no sudo when already root or when sudo doesn't exist
+  let l:sudo = (executable('sudo') && trim(system('id -u')) !=# '0') ? 'sudo ' : ''
+  let l:pkgs = join(l:missing, ' ')
 
-  if [ -n "$helper" ]; then
-    echo "$registry" | "docker-credential-$helper" get 2>/dev/null | jq -r '.Username // "not logged in"'
-  else
-    jq -r --arg r "$registry" '.auths[$r].auth // empty' ~/.docker/config.json 2>/dev/null \
-      | base64 -d 2>/dev/null | cut -d: -f1
-  fi
-}
+  let l:managers = [
+        \ ['apt-get',      '!{S}apt-get update && {S}apt-get install -y '],
+        \ ['pacman',       '!{S}pacman -Sy --noconfirm '],
+        \ ['dnf',          '!{S}dnf install -y '],
+        \ ['yum',          '!{S}yum install -y '],
+        \ ['zypper',       '!{S}zypper --non-interactive install '],
+        \ ['apk',          '!{S}apk add '],
+        \ ['xbps-install', '!{S}xbps-install -Sy '],
+        \ ['emerge',       '!{S}emerge --ask=n '],
+        \ ['nix-env',      '!nix-env -iA nixpkgs.'],
+        \ ['brew',         '!brew install '],
+        \ ]
 
-dka() {
-  if [[ "$1" == -h || "$1" == --help ]]; then
-    _usage "dka" "Force-kill every running container (no graceful stop)." \
-      "dka" \
-      "dka  # kill everything running"
-    return 0
-  fi
-  local -a c
-  mapfile -t c < <(docker ps -q)
-  (( ${#c[@]} )) && docker kill "${c[@]}"
-}
+  for [l:exe, l:tmpl] in l:managers
+    if executable(l:exe)
+      let l:cmd = substitute(l:tmpl, '{S}', l:sudo, 'g')
+      " nix-env needs one "nixpkgs.<name>" per package
+      let l:arg = l:exe ==# 'nix-env' ? join(l:missing, ' nixpkgs.') : l:pkgs
+      execute l:cmd . l:arg
+      redraw!
+      return executable('git') && executable('curl')
+    endif
+  endfor
 
-dda() {
-  if [[ "$1" == -h || "$1" == --help ]]; then
-    _usage "dda" "DESTRUCTIVE: remove ALL containers, images and volumes after a y/N prompt." \
-      "dda" \
-      "dda  # asks for confirmation first"
-    return 0
-  fi
-  local ans
-  read -r -p "Remove ALL containers, images and volumes? [y/N] " ans || { echo; return 1; }
-  [[ "$ans" =~ ^[Yy]$ ]] || { echo "Cancelled."; return 1; }
-  local -a c i
-  mapfile -t c < <(docker ps -aq)
-  mapfile -t i < <(docker images -aq)
-  (( ${#c[@]} )) && docker rm -f "${c[@]}"
-  (( ${#i[@]} )) && docker rmi -f "${i[@]}"
-  docker system prune -a -f --volumes
-}
+  echohl WarningMsg
+  echo '[deps] No supported package manager found. Install manually: ' . l:pkgs
+  echohl None
+  return 0
+endfunction
 
-# --- Network ------------------------------------------------------------------
+command! -bar InstallGitCurl call s:InstallGitCurl()
 
-alias myip='curl -s myip.dnsomatic.com'
-alias localip='ip -4 addr show | grep -oP "(?<=inet\s)\d+(\.\d+){3}" | grep -v 127.0.0.1'
-alias ports='ss -tulanp'
-alias lsof-port='lsof -i'
-alias ping='ping -c 5'
+" Ask at startup only if something is missing (and only in an interactive Vim)
+if !executable('git') || !executable('curl')
+  call s:InstallGitCurl(1)
+endif
 
-# --- Misc ---------------------------------------------------------------------
+" ── Auto-install vim-plug (only when git exists) ──────────────
+" git/curl are installed just above (after you confirm). If git is still
+" missing (you answered No, or no package manager was found), we skip
+" vim-plug completely: no message, no plugins.
+" :PlugInstall manually if auto install did not work
+let s:plug_file = expand('~/.vim/autoload/plug.vim')
+let s:plug_url  = 'https://raw.githubusercontent.com/junegunn/vim-plug/master/plug.vim'
+let s:plug_ok   = 0
 
-alias path='echo -e ${PATH//:/\\n}'
-alias now='date +"%Y-%m-%d %T %Z (UTC%:z)"'
-alias nowunix='date +%s'
+if executable('git')
+  if empty(glob(s:plug_file)) && executable('curl')
+    call system('curl -fsLo ' . s:plug_file . ' --create-dirs ' . s:plug_url)
+  endif
+  if filereadable(s:plug_file)
+    execute 'source ' . s:plug_file
+    let s:plug_ok = exists('*plug#begin')
+  endif
+endif
 
-nowcountry() {
-  if [[ "$1" == -h || "$1" == --help ]]; then
-    _usage "nowcountry" "Print the current time in another place. No argument shows a short list." \
-      "nowcountry [country|city|Region/City]" \
-      "nowcountry japan" \
-      "nowcountry \"new york\"" \
-      "nowcountry Europe/Paris  # raw IANA zone name" \
-      "nowcountry               # short list of common places"
-    return 0
-  fi
-  declare -A zones=(
-    [usa]=America/New_York    [us]=America/New_York    ["new york"]=America/New_York
-    [california]=America/Los_Angeles ["los angeles"]=America/Los_Angeles
-    [canada]=America/Toronto  [brazil]=America/Sao_Paulo   [mexico]=America/Mexico_City
-    [uk]=Europe/London        [england]=Europe/London  [ireland]=Europe/Dublin
-    [france]=Europe/Paris     [germany]=Europe/Berlin  [spain]=Europe/Madrid
-    [italy]=Europe/Rome       [sweden]=Europe/Stockholm    [netherlands]=Europe/Amsterdam
-    [turkey]=Europe/Istanbul  [russia]=Europe/Moscow   [ukraine]=Europe/Kyiv
-    [egypt]=Africa/Cairo      [nigeria]=Africa/Lagos   ["south africa"]=Africa/Johannesburg
-    [uae]=Asia/Dubai          [dubai]=Asia/Dubai       [iran]=Asia/Tehran
-    [india]=Asia/Kolkata      [pakistan]=Asia/Karachi  [china]=Asia/Shanghai
-    [japan]=Asia/Tokyo        [korea]=Asia/Seoul       [singapore]=Asia/Singapore
-    [australia]=Australia/Sydney                     ["new zealand"]=Pacific/Auckland
-  )
+" ── Install fzf / ripgrep / fd (cross-distro) ────────────────
+" NOTE: this only *installs* things when you explicitly run
+" :InstallFzfDeps. It used to run automatically on every startup,
+" which meant a missing dep silently triggered `sudo apt-get/...`
+" and Vim would hang waiting on a password prompt.
+function! s:InstallFzfDeps()
+  let l:missing = []
 
-  _nowcountry_one() {
-    printf '%-16s %s\n' "$1" "$(TZ="$2" date +"%Y-%m-%d %H:%M:%S %Z (UTC%:z)")"
-  }
+  if !executable('fzf')      | call add(l:missing, 'fzf')      | endif
+  if !executable('rg')       | call add(l:missing, 'rg')        | endif
+  if !executable('bat') && !executable('batcat') | call add(l:missing, 'bat') | endif
+  if !executable('fd') && !executable('fdfind')
+    call add(l:missing, 'fd')
+  endif
 
-  if (( $# == 0 )); then
-    local k
-    for k in utc "new york" uk germany iran india china japan australia; do
-      if [[ $k == utc ]]; then _nowcountry_one "UTC" UTC
-      else _nowcountry_one "$k" "${zones[$k]}"; fi
-    done
-    unset -f _nowcountry_one
+  if empty(l:missing) | return | endif
+
+  echo '[deps] Missing: ' . join(l:missing, ', ') . ' — installing...'
+
+  " [executable, install command, package name for fd]
+  " (ripgrep is always 'ripgrep'; fzf and bat keep their names)
+  let l:managers = [
+        \ ['apt-get', '!sudo apt-get update && sudo apt-get install -y ', 'fd-find'],
+        \ ['pacman',  '!sudo pacman -S --noconfirm ',  'fd'],
+        \ ['dnf',     '!sudo dnf install -y ',         'fd-find'],
+        \ ['yum',     '!sudo yum install -y ',         'fd-find'],
+        \ ['zypper',  '!sudo zypper install -y ',      'fd'],
+        \ ['apk',     '!sudo apk add ',                'fd'],
+        \ ['brew',    '!brew install ',                'fd'],
+        \ ]
+
+  for [exe, cmd, fdname] in l:managers
+    if executable(exe)
+      let l:pkgs = map(copy(l:missing),
+            \ 'v:val ==# "fd" ? fdname : v:val ==# "rg" ? "ripgrep" : v:val')
+      execute cmd . join(l:pkgs, ' ')
+      echo '[deps] Done. Restart Vim if fzf keymaps seem broken.'
+      return
+    endif
+  endfor
+
+  echohl WarningMsg
+  echo '[deps] No supported package manager found. Install manually: ' . join(l:missing, ' ')
+  echohl None
+endfunction
+
+" Lightweight startup check — only warns, never shells out to sudo.
+function! s:CheckFzfDeps()
+  let l:missing = []
+  if !executable('fzf')                            | call add(l:missing, 'fzf') | endif
+  if !executable('rg')                             | call add(l:missing, 'rg')  | endif
+  if !executable('bat') && !executable('batcat')   | call add(l:missing, 'bat') | endif
+  if !executable('fd') && !executable('fdfind')    | call add(l:missing, 'fd')  | endif
+  if !empty(l:missing)
+    echohl WarningMsg
+    echo '[deps] Missing: ' . join(l:missing, ', ') . ' — run :InstallFzfDeps to install'
+    echohl None
+  endif
+endfunction
+
+command! -bar InstallFzfDeps call s:InstallFzfDeps()
+
+" fd compat: Debian/Ubuntu install it as fdfind
+if !executable('fd') && executable('fdfind')
+  let $FD = 'fdfind'
+else
+  let $FD = 'fd'
+endif
+
+" Run the check after startup so the message isn't swallowed or
+" followed by a "Press ENTER" prompt. (The guard avoids a duplicate
+" run when the vimrc is re-sourced from the auto PlugInstall below.)
+" Only relevant when plugins (fzf) are in play, so it stays silent
+" on a bare box without git.
+augroup FzfDepsCheck
+  autocmd!
+  if s:plug_ok && !v:vim_did_enter
+    autocmd VimEnter * ++once call s:CheckFzfDeps()
+  endif
+augroup END
+
+
+" ══════════════════════════════════════════════════════════════
+"  Main config
+" ══════════════════════════════════════════════════════════════
+
+" ── Plugins (vim-plug) ────────────────────────────────────────
+" No `else` branch on purpose: if vim-plug isn't loaded (no git /
+" no curl) we silently carry on with the plain-Vim config below.
+" NOTE: there must be exactly ONE plug#begin()/plug#end() pair.
+if s:plug_ok
+  call plug#begin('~/.vim/plugged')
+    Plug 'tpope/vim-commentary'
+    Plug 'tpope/vim-surround'
+    Plug 'tpope/vim-repeat'
+    Plug 'tpope/vim-eunuch'          " :Delete :Rename :Mkdir :Chmod ...
+    Plug 'tpope/vim-fugitive'
+    Plug 'tpope/vim-unimpaired'      " paired [ / ] mappings (see notes below)
+    Plug 'jiangmiao/auto-pairs'
+    Plug 'mbbill/undotree'
+    Plug 'luochen1990/rainbow'
+    Plug 'junegunn/fzf', { 'do': { -> fzf#install() } }
+    Plug 'junegunn/fzf.vim'
+    Plug 'christoomey/vim-tmux-navigator'
+    Plug 'Ashik80/VimExplorer'       " file explorer, opened with <leader>v
+    Plug 'airblade/vim-gitgutter'    " git diff signs in the sign column
+    Plug 'andymass/vim-matchup'      " better % and match highlighting
+    Plug 'sheerun/vim-polyglot'      " syntax + indent for many languages
+    Plug 'mroavi/lf.vim'             " lf file manager integration 
+  call plug#end()
+
+  " Auto-install any plugins that are listed but not on disk
+  augroup AutoPlugInstall
+    autocmd!
+    autocmd VimEnter * ++once
+          \ if !empty(filter(copy(g:plugs), '!isdirectory(v:val.dir)'))
+          \ |   PlugInstall --sync | q | source $MYVIMRC
+          \ | endif
+  augroup END
+endif
+
+" ── Colorscheme ───────────────────────────────────────────────
+if has('termguicolors')
+  set termguicolors
+endif
+set background=dark
+silent! colorscheme habamax
+if get(g:, 'colors_name', '') !=# 'habamax'
+  colorscheme desert
+endif
+
+" ── Rainbow Parentheses ───────────────────────────────────────
+let g:rainbow_active = 1              " 1 = always on  |  :RainbowToggle to flip
+let g:rainbow_conf = {
+  \   'guifgs': ['#e06c75', '#e5c07b', '#98c379', '#56b6c2', '#61afef', '#c678dd'],
+  \   'ctermfgs': ['lightblue', 'lightyellow', 'lightcyan', 'lightmagenta'],
+  \ }
+
+
+" ── Clipboard ─────────────────────────────────────────────────
+" unnamedplus needs a Vim built with +clipboard
+" (check with: vim --version | grep clipboard)
+if has('clipboard')
+  set clipboard=unnamedplus
+endif
+
+" <leader>y / <leader>Y removed: clipboard=unnamedplus already yanks to the
+" system clipboard, and <leader>y was a prefix of <leader>yy/yn/yp, which
+" made Vim wait for timeoutlen after pressing it.
+" Visual-mode only (a plain `noremap` also hit operator-pending mode, and
+" its normal-mode half was overridden later by the :put mapping anyway).
+xnoremap <Leader>p "+p
+nnoremap <silent> <localleader>' :registers<cr>
+" Search for visually selected text (Ctrl+f); newlines are escaped so
+" multi-line selections work too.
+vnoremap <silent> <C-f> y/\V<C-r>=substitute(escape(@", '/\'), '\n', '\\n', 'g')<CR><CR>
+
+" ── Appearance ────────────────────────────────────────────────
+set number
+set relativenumber
+set cursorline
+set laststatus=2
+set noshowmode            " the custom statusline already shows the mode
+set showcmd
+set signcolumn=yes
+" StatusLine and StatusLineNC are highlighted identically below, which makes
+" Vim fall back to '^' / '=' fill characters. Force plain spaces.
+set fillchars+=stl:\ ,stlnc:\ 
+
+
+" ── Editing ───────────────────────────────────────────────────
+set expandtab
+set tabstop=4
+set shiftwidth=4
+set softtabstop=4
+set autoindent
+" (smartindent removed: `filetype plugin indent on` handles indenting)
+set breakindent
+set backspace=indent,eol,start
+set nojoinspaces
+set virtualedit=block
+
+" ── Comment continuation ──────────────────────────────────────
+augroup no_comment_continuation
+  autocmd!
+  autocmd FileType * setlocal formatoptions-=r formatoptions-=o
+augroup END
+
+
+" ── Search ────────────────────────────────────────────────────
+set incsearch
+set hlsearch
+set noignorecase
+set nosmartcase
+set wrapscan
+" (<Esc><Esc> removed: it made a single Esc wait for timeoutlen in normal
+" mode. <C-/> and <C-_> below also clear the highlight.)
+nnoremap <silent> <leader>/ :nohlsearch<CR>
+
+
+" ── Files ─────────────────────────────────────────────────────
+set hidden
+set autoread
+set undofile
+set undodir=~/.vim/undo//
+
+" autoread only takes effect when Vim checks timestamps
+augroup AutoReadCheck
+  autocmd!
+  autocmd FocusGained,BufEnter,CursorHold *
+        \ if mode() !=# 'c' && getcmdwintype() ==# '' | checktime | endif
+augroup END
+
+set fileformats=unix,dos
+" ── Auto-create missing directories (on save) ─────────────────
+function! s:AutoMkdir(dir)
+  " skip empty names and URL-style buffers (fugitive://, netrw scp://, ...)
+  if a:dir ==# '' || a:dir =~# '^\w\+://'
     return
-  fi
+  endif
+  if !isdirectory(a:dir)
+    call mkdir(a:dir, 'p', 0755)
+  endif
+endfunction
 
-  local query="${*,,}" zone
-  zone="${zones[$query]}"
-  [[ -z $zone ]] && zone="$*"
+augroup AutoMkdir
+  autocmd!
+  autocmd BufWritePre * call s:AutoMkdir(expand('<afile>:p:h'))
+augroup END
 
-  if [[ -e /usr/share/zoneinfo/$zone ]]; then
-    _nowcountry_one "$*" "$zone"
+" Make sure undo dir exists
+if !isdirectory(expand('~/.vim/undo'))
+  call mkdir(expand('~/.vim/undo'), 'p', 0700)
+endif
+
+
+" ── Splits ────────────────────────────────────────────────────
+nnoremap <C-w>% :vsplit<CR>
+nnoremap <C-w>" :split<CR>
+
+nnoremap <leader>b% :vsplit<CR>
+nnoremap <leader>b" :split<CR>
+
+set splitright
+set splitbelow
+" <C-h/j/k/l> window navigation is provided by vim-tmux-navigator (it also
+" moves between tmux panes). Manual nnoremap lines here used to override the
+" plugin's mappings and break tmux navigation, so they were removed.
+
+
+" ── Window Swap ───────────────────────────────────────────────
+function! s:SwapWindow(dir)
+  let l:win = win_getid()
+  let l:buf = bufnr('%')
+  execute 'wincmd ' . a:dir
+  let l:other_win = win_getid()
+  if l:other_win == l:win | return | endif
+  let l:other_buf = bufnr('%')
+  call win_gotoid(l:win)
+  execute 'buffer ' . l:other_buf
+  call win_gotoid(l:other_win)
+  execute 'buffer ' . l:buf
+endfunction
+
+nnoremap <silent> <C-w><Left>  :call <SID>SwapWindow('h')<CR>
+nnoremap <silent> <C-w><Right> :call <SID>SwapWindow('l')<CR>
+nnoremap <silent> <C-w><Up>    :call <SID>SwapWindow('k')<CR>
+nnoremap <silent> <C-w><Down>  :call <SID>SwapWindow('j')<CR>
+
+
+" ══════════════════════════════════════════════════════════════
+"  Mappings
+" ══════════════════════════════════════════════════════════════
+
+
+" ── Files ─────────────────────────────────────────────────────
+nnoremap <A-w> :w<CR>
+inoremap <A-w> <Esc>:w<CR>gi
+nnoremap <A-q> :q<CR>
+inoremap <A-q> <Esc>:q<CR>
+
+nnoremap <leader>q  :q<CR>
+nnoremap <leader>e  :Explore<CR>
+nnoremap <C-BS>     :bd<CR>
+" Buffer next/prev/new/delete mappings live in the "Buffer
+" management" section below — that used to redefine <leader>bn,
+" <leader>bd, <C-\> etc. a second time, silently overriding the
+" versions that were here, and left <leader>bp orphaned pointing
+" at the old (pre-override) meaning of <leader>bn. Keeping one
+" definition per key avoids that mismatch.
+
+" ── Whitespace cleanup ────────────────────────────────────────
+" Strips CRs and trailing whitespace only. Blank lines are kept,
+" and the cursor/scroll position is restored afterwards.
+function! s:CleanWhitespace()
+  let l:view = winsaveview()
+  keeppatterns silent! %s/\r$//e
+  keeppatterns silent! %s/\s\+$//e
+  call winrestview(l:view)
+endfunction
+nnoremap <silent> <leader>ww :call <SID>CleanWhitespace()<CR>
+nnoremap <leader>wc :set ff=unix<CR>
+
+" Edit and run an awk filter on the whole buffer (press Enter to run)
+nnoremap <leader>wa :%!awk '{print $1, $2, $3, $4, $5, $6}'
+
+" ── Pasting ───────────────────────────────────────────────────
+" Visual $ goes to last non-blank char (like g_)
+vnoremap $ g_
+
+" Paste in visual mode without overwriting the register with the
+" replaced text. `P` does this natively on Vim 8.2.4242+; older
+" versions fall back to the yank-it-back trick.
+if has('patch-8.2.4242')
+  xnoremap p P
+else
+  xnoremap p pgvy
+endif
+
+" Paste below / above in normal mode
+nnoremap <silent> <leader>p :put<CR>
+" (was <S-p>, which is just `P` and silently turned it into a linewise paste)
+nnoremap <silent> <leader>P :put!<CR>
+
+" System clipboard paste in insert mode
+inoremap <A-p> <C-r>+
+
+" ── Deleting ──────────────────────────────────────────────────
+" x: delete char without yanking
+nnoremap x "_x
+
+" D in visual: delete to black hole
+xnoremap D "_d
+
+" Alt-d in visual: delete selection to black hole
+vnoremap <A-d> "_d
+
+" Smart dd: blank lines go to black hole, others yank normally
+function! s:SmartDD()
+  let l:line = getline('.')
+  if l:line =~# '^\s*$'
+    return '"_dd'
   else
-    echo "nowcountry: unknown place '$*'. Try a country from the list or a zone like Europe/Paris" >&2
-    unset -f _nowcountry_one
-    return 1
-  fi
-  unset -f _nowcountry_one
-}
+    return 'dd'
+  endif
+endfunction
+nnoremap <expr> dd <SID>SmartDD()
 
-alias serve='python3 -m http.server 8000'
-alias cwd='pwd | tr -d "\n" | xclip -selection clipboard && echo "PWD copied: $(pwd)"'
-alias clast='fc -ln -1 | tr -d "\n" | xclip -selection clipboard && echo "Last command copied."'
+" Change to EOL without yanking
+nnoremap c$ "_c$
 
-# ==============================================================================
-# I/O MONITOR
-# ==============================================================================
+" ── Navigation ────────────────────────────────────────────────
+" Keep cursor centred when jumping pages
+"nnoremap <C-d> <C-d>zz
+"nnoremap <C-u> <C-u>zz
 
-_default_iface() {
-  local i
-  i=$(ip route show default 2>/dev/null | awk '{for(k=1;k<=NF;k++) if($k=="dev"){print $(k+1); exit}}')
-  [ -z "$i" ] && i=$(awk -F: 'NR>2 {gsub(/ /,"",$1); if($1!="lo"){print $1; exit}}' /proc/net/dev)
-  echo "$i"
-}
+" Keep search terms centred
+nnoremap n nzzzv
+nnoremap N Nzzzv
 
-_default_disk() {
-  local d
-  d=$(lsblk -ndo NAME,TYPE 2>/dev/null | awk '$2=="disk"{print $1; exit}')
-  [ -z "$d" ] && d=$(awk '$3 ~ /^(sd[a-z]+|vd[a-z]+|xvd[a-z]+|nvme[0-9]+n[0-9]+)$/ {print $3; exit}' /proc/diskstats)
-  echo "$d"
-}
+" Move lines in visual mode
+vnoremap K :m '<-2<CR>gv=gv
+vnoremap J :m '>+1<CR>gv=gv
 
-_net_snap()  { awk -v i="$1" '{sub(/:/," ")} $1==i {print $2,$3,$4,$5,$10,$11,$12,$13}' /proc/net/dev; }
-_disk_snap() { awk -v d="$1" '$3==d {print $4,$6,$7,$8,$10,$11,$13,$14}' /proc/diskstats; }
-_tcp_snap()  { awk '/^Tcp:/ { if(!h){for(i=1;i<=NF;i++)n[$i]=i; h=1} else {print $n["RetransSegs"], $n["OutSegs"]} }' /proc/net/snmp; }
+" Move lines in normal/visual mode (Ctrl+Alt+j/k)
+nnoremap <silent> <C-A-j> :m .+1<CR>==
+nnoremap <silent> <C-A-k> :m .-2<CR>==
+vnoremap <silent> <C-A-j> :m '>+1<CR>gv=gv
+vnoremap <silent> <C-A-k> :m '<-2<CR>gv=gv
 
-_net_calc() {
-  awk -v p="$1" -v c="$2" -v t="$3" 'BEGIN{
-    split(p,a," "); split(c,b," ");
-    printf "%.2f %.2f %.0f %.0f %d %d",
-      (b[1]-a[1])*8/1e6/t, (b[5]-a[5])*8/1e6/t,
-      (b[2]-a[2])/t, (b[6]-a[6])/t,
-      (b[3]-a[3])+(b[7]-a[7]), (b[4]-a[4])+(b[8]-a[8]) }'
-}
+" Stay in indent mode
+vnoremap < <gv
+vnoremap > >gv
 
-_disk_calc() {
-  awk -v p="$1" -v c="$2" -v t="$3" 'BEGIN{
-    split(p,a," "); split(c,b," ");
-    dr=b[1]-a[1]; dw=b[4]-a[4]; ios=dr+dw;
-    await = (ios>0) ? ((b[3]-a[3])+(b[6]-a[6]))/ios : 0;
-    util  = (b[7]-a[7])/(t*1000)*100; if(util>100) util=100;
-    printf "%.0f %.0f %.2f %.2f %.2f %.2f %.1f",
-      dr/t, dw/t, (b[2]-a[2])*512/1048576/t, (b[5]-a[5])*512/1048576/t,
-      await, (b[8]-a[8])/(t*1000), util }'
-}
+" Move cursor to middle of buffer
+function! s:GotoMiddle()
+  let l:mid = line('$') / 2
+  execute 'normal! ' . l:mid . 'G'
+endfunction
+nnoremap <silent> M :call <SID>GotoMiddle()<CR>
 
-net_io() {
-  if [[ "$1" == -h || "$1" == --help ]]; then
-    _usage "net_io" "Live RX/TX throughput, packets/s, errors and drops. Count 0 = until Ctrl+C." \
-      "net_io [iface] [interval=1] [count=0]" \
-      "net_io              # default interface, forever" \
-      "net_io eth0 1 10    # eth0, every 1s, 10 samples"
-    return 0
-  fi
-  local iface="${1:-$(_default_iface)}" interval="${2:-1}" count="${3:-0}" i=0 prev cur
-  prev=$(_net_snap "$iface")
-  [ -z "$prev" ] && { echo "net_io: interface '$iface' not found" >&2; return 1; }
-  echo "Interface: $iface  (interval ${interval}s)"
-  printf "%-9s %10s %10s %9s %9s %6s %6s\n" TIME RX_Mbps TX_Mbps RX_pps TX_pps ERRS DROPS
-  while :; do
-    sleep "$interval"
-    cur=$(_net_snap "$iface")
-    printf "%-9s %10s %10s %9s %9s %6s %6s\n" "$(date +%T)" $(_net_calc "$prev" "$cur" "$interval")
-    prev=$cur; i=$((i+1))
-    [ "$count" -gt 0 ] && [ "$i" -ge "$count" ] && break
-  done
-}
+" j/k move by screen line on wrapped text, but keep real-line
+" motion when a count is given (so 5j / 5k still work with relativenumber)
+nnoremap <expr> j v:count ? 'j' : 'gj'
+nnoremap <expr> k v:count ? 'k' : 'gk'
 
-disk_io() {
-  if [[ "$1" == -h || "$1" == --help ]]; then
-    _usage "disk_io" "Live IOPS, MB/s, await, queue size and utilisation. Count 0 = until Ctrl+C." \
-      "disk_io [device] [interval=1] [count=0]" \
-      "disk_io             # default disk, forever" \
-      "disk_io sda 2 5     # sda, every 2s, 5 samples"
-    return 0
-  fi
-  local dev="${1:-$(_default_disk)}" interval="${2:-1}" count="${3:-0}" i=0 prev cur
-  dev="${dev#/dev/}"
-  prev=$(_disk_snap "$dev")
-  [ -z "$prev" ] && { echo "disk_io: device '$dev' not found in /proc/diskstats" >&2; return 1; }
-  echo "Device: $dev  (interval ${interval}s)"
-  printf "%-9s %8s %8s %9s %9s %9s %8s %6s\n" TIME r/s w/s rMB/s wMB/s await_ms aqu-sz util%
-  while :; do
-    sleep "$interval"
-    cur=$(_disk_snap "$dev")
-    printf "%-9s %8s %8s %9s %9s %9s %8s %6s\n" "$(date +%T)" $(_disk_calc "$prev" "$cur" "$interval")
-    prev=$cur; i=$((i+1))
-    [ "$count" -gt 0 ] && [ "$i" -ge "$count" ] && break
-  done
-}
+" Escape insert mode
+inoremap jk <Esc>
 
-net_retrans() {
-  if [[ "$1" == -h || "$1" == --help ]]; then
-    _usage "net_retrans" "Live TCP retransmit rate and percentage of segments retransmitted." \
-      "net_retrans [interval=1] [count=0]" \
-      "net_retrans        # every 1s, forever" \
-      "net_retrans 2 10   # every 2s, 10 samples"
-    return 0
-  fi
-  local interval="${1:-1}" count="${2:-0}" i=0 prev cur
-  prev=$(_tcp_snap)
-  printf "%-9s %12s %12s %9s\n" TIME RETRANS/s OUTSEGS/s RETRANS%
-  while :; do
-    sleep "$interval"
-    cur=$(_tcp_snap)
-    awk -v p="$prev" -v c="$cur" -v t="$interval" -v ts="$(date +%T)" 'BEGIN{
-      split(p,a," "); split(c,b," ");
-      r=b[1]-a[1]; o=b[2]-a[2];
-      printf "%-9s %12.1f %12.1f %8.2f%%\n", ts, r/t, o/t, (o>0)?r/o*100:0 }'
-    prev=$cur; i=$((i+1))
-    [ "$count" -gt 0 ] && [ "$i" -ge "$count" ] && break
-  done
-}
+" Arrow-key navigation in insert mode (Alt+hjkl)
+inoremap <A-h> <Left>
+inoremap <A-j> <Down>
+inoremap <A-k> <Up>
+inoremap <A-l> <Right>
 
-sys_io_log() {
-  if [[ "$1" == -h || "$1" == --help ]]; then
-    _usage "sys_io_log" "Write network + disk metrics to a CSV every interval until you stop it." \
-      "sys_io_log [file=io_log.csv] [iface] [dev] [interval=1]" \
-      "sys_io_log &                      # default file, default devices" \
-      "sys_io_log run1.csv eth0 sda 1 &  # explicit names" \
-      "kill %1                           # stop it"
-    return 0
-  fi
-  local file="${1:-io_log.csv}" iface="${2:-$(_default_iface)}" dev="${3:-$(_default_disk)}" interval="${4:-1}"
-  local pn cn pd cd
-  dev="${dev#/dev/}"
-  echo "timestamp,rx_mbps,tx_mbps,rx_pps,tx_pps,net_errs,net_drops,r_s,w_s,rMB_s,wMB_s,await_ms,aqu_sz,util_pct" > "$file"
-  pn=$(_net_snap "$iface"); pd=$(_disk_snap "$dev")
-  while :; do
-    sleep "$interval"
-    cn=$(_net_snap "$iface"); cd=$(_disk_snap "$dev")
-    echo "$(date +%FT%T),$(_net_calc "$pn" "$cn" "$interval" | tr ' ' ','),$(_disk_calc "$pd" "$cd" "$interval" | tr ' ' ',')" >> "$file"
-    pn=$cn; pd=$cd
-  done
-}
+" Home / End in insert and command mode
+inoremap <C-a> <Home>
+inoremap <C-e> <End>
+cnoremap <C-a> <Home>
+cnoremap <C-e> <End>
 
-io_top_procs() {
-  if [[ "$1" == -h || "$1" == --help ]]; then
-    _usage "io_top_procs" "List the top processes by disk I/O (pidstat or iotop) and network (nethogs)." \
-      "io_top_procs" \
-      "io_top_procs  # needs sysstat/iotop and nethogs installed"
-    return 0
-  fi
-  if command -v pidstat >/dev/null 2>&1; then
-    echo "== Disk I/O per process (pidstat) =="; pidstat -d 1 3
-  elif command -v iotop >/dev/null 2>&1; then
-    echo "== Disk I/O per process (iotop) =="; sudo iotop -obn 3
+" Delete operations in insert mode
+inoremap <A-u> <C-u>
+inoremap <A-d> <C-o>db
+inoremap <A-x> <Del>
+
+" Arrow-key window navigation
+nnoremap <C-Left>  <C-w>h
+nnoremap <C-Right> <C-w>l
+nnoremap <C-Up>    <C-w>k
+nnoremap <C-Down>  <C-w>j
+
+" git
+function! s:JumpConflict(direction)
+  let pattern = '^\(<<<<<<\|=======\|>>>>>>>\)'
+  let flags = a:direction ==# 'next' ? 'W' : 'bW'
+  let ok = search(pattern, flags)
+  if ok == 0
+    echo "No more conflict markers"
+  endif
+endfunction
+
+" <Cmd> needs Vim 8.2.1978+
+nnoremap ]g <Cmd>call <SID>JumpConflict('next')<CR>
+nnoremap [g <Cmd>call <SID>JumpConflict('prev')<CR>
+
+" ── Git gutter (vim-gitgutter) ────────────────────────────────
+" Turn off gitgutter's default ]c / [c hunk maps: they would clash with
+" the structural [c ]c class jumps below. Hunk navigation moves to ]h / [h.
+let g:gitgutter_map_keys = 0
+nmap ]h <Plug>(GitGutterNextHunk)
+nmap [h <Plug>(GitGutterPrevHunk)
+nnoremap <silent> <leader>hp :GitGutterPreviewHunk<CR>
+nnoremap <silent> <leader>hs :GitGutterStageHunk<CR>
+nnoremap <silent> <leader>hu :GitGutterUndoHunk<CR>
+" Keep the sign column updated after saves and branch switches
+let g:gitgutter_realtime = 1
+let g:gitgutter_eager = 1
+
+" ── Buffer management ─────────────────────────────────────────
+nnoremap <silent> <C-\>      :bdelete!<CR>
+inoremap <silent> <C-\>      <Esc>:bdelete!<CR>
+" <C-c> is intentionally left at its default behaviour (acts like
+" <Esc> in insert/visual/etc). It used to be remapped here to
+" close/delete the buffer, which meant a reflexive Ctrl-C (e.g. to
+" bail out of insert mode) could wipe out your buffer.
+
+nnoremap <silent> <leader>bd :bd<CR>
+nnoremap <silent> <leader>bn :enew<CR>
+nnoremap <silent> <leader>bv :vnew<CR>
+nnoremap <silent> <leader>bs :new<CR>
+nnoremap <silent> <leader>b[ :bprevious<CR>
+nnoremap <silent> <leader>b] :bnext<CR>
+nnoremap <silent> <leader>br :edit!<CR>
+nnoremap <silent> <localleader>[ :bprevious<CR>
+nnoremap <silent> <localleader>] :bnext<CR>
+
+" Cycle buffers from insert mode (h = left/previous, l = right/next)
+inoremap <silent> <C-h> <Esc>:bprevious<CR>
+inoremap <silent> <C-l> <Esc>:bnext<CR>
+
+" chmod +x / delete file from disk / rename: use vim-eunuch
+"   :Chmod +x   :Delete   :Rename {name}   :Mkdir
+
+" ── Reopen last closed buffer ─────────────────────────────────
+let g:last_closed_buffer = ''
+
+augroup TrackClosedBuffers
+  autocmd!
+  autocmd BufDelete * call s:TrackLastClosed(expand('<abuf>'))
+augroup END
+
+" Stores an absolute path (relative paths break after :cd) and ignores
+" special buffers such as netrw directory listings.
+function! s:TrackLastClosed(bufnr)
+  let l:nr = str2nr(a:bufnr)
+  let l:name = bufname(l:nr)
+  if l:name !=# '' && getbufvar(l:nr, '&buftype') ==# '' && !isdirectory(l:name)
+    let g:last_closed_buffer = fnamemodify(l:name, ':p')
+  endif
+endfunction
+
+" :edit instead of :b — `:b name` does partial matching and can open the
+" wrong buffer.
+function! ReopenLastBuffer()
+  if g:last_closed_buffer !=# '' && filereadable(g:last_closed_buffer)
+    execute 'edit ' . fnameescape(g:last_closed_buffer)
   else
-    echo "Install sysstat (pidstat) or iotop for per-process disk I/O."
-  fi
-  if command -v nethogs >/dev/null 2>&1; then
-    echo "== Network per process (nethogs) =="; sudo nethogs -t -c 3
+    echohl WarningMsg | echo "No recently closed buffer or file does not exist" | echohl None
+  endif
+endfunction
+
+nnoremap <silent> <leader>bl :call ReopenLastBuffer()<CR>
+nnoremap <silent> <C-;>      :call ReopenLastBuffer()<CR>
+
+" ── Delete other buffers (spare pinned ones) ──────────────────
+let g:pinned_buffers = {}
+
+" Toggle pin on the current buffer (pinned buffers survive <leader>bo)
+function! s:TogglePinBuffer()
+  let l:nr = bufnr('%')
+  if get(g:pinned_buffers, l:nr, 0)
+    call remove(g:pinned_buffers, l:nr)
+    echo '[buf] unpinned ' . bufname(l:nr)
   else
-    echo "Install nethogs for per-process network usage."
-  fi
-}
+    let g:pinned_buffers[l:nr] = 1
+    echo '[buf] pinned ' . bufname(l:nr)
+  endif
+endfunction
 
-io_snapshot() {
-  if [[ "$1" == -h || "$1" == --help ]]; then
-    _usage "io_snapshot" "Print network, TCP retransmit and disk stats for N seconds." \
-      "io_snapshot [seconds=5]" \
-      "io_snapshot       # 5 seconds" \
-      "io_snapshot 15    # 15 seconds"
-    return 0
-  fi
-  local secs="${1:-5}"
-  echo "### Network ###";        net_io "" 1 "$secs"
-  echo; echo "### TCP retransmits ###"; net_retrans 1 "$secs"
-  echo; echo "### Disk ###";     disk_io "" 1 "$secs"
-}
+function! s:DeleteOtherBuffers()
+  let l:current = bufnr('%')
+  for l:buf in filter(range(1, bufnr('$')),
+        \ 'buflisted(v:val) && v:val != l:current && !get(g:pinned_buffers, v:val, 0)')
+    silent! execute 'bdelete ' . l:buf
+  endfor
+endfunction
 
-# ==============================================================================
-# UTILITIES
-# ==============================================================================
-# ---------------------------------------------------------------
-# Completion setup (must come before the compdef lines below)
-# ---------------------------------------------------------------
-autoload -Uz compinit
-compinit
+nnoremap <silent> <leader>bo :call <SID>DeleteOtherBuffers()<CR>
+nnoremap <silent> <leader>bp :call <SID>TogglePinBuffer()<CR>
 
-# ---------------------------------------------------------------
-# _usage fallback (skipped if you already define your own)
-# _usage <cmd> <description> <synopsis> <example...>
-# ---------------------------------------------------------------
-if (( ! $+functions[_usage] )); then
-  _usage() {
-    local cmd="$1" desc="$2" synopsis="$3"
-    shift 3
-    echo "$cmd: $desc"
-    echo
-    echo "Usage: $synopsis"
-    echo
-    echo "Examples:"
-    printf '  %s\n' "$@"
-  }
-fi
+" ── Buffer info float ─────────────────────────────────────────
+function! s:BufferInfo()
+  let l:file  = expand('%:p')
+  let l:name  = l:file !=# '' ? fnamemodify(l:file, ':~:.')  : '[No Name]'
 
-# ---------------------------------------------------------------
-# zip <file|dir> [-p [password]]   create <name>.zip (password-protected with -p)
-#   Anything else (zip -r out.zip dir, zip -h ...) goes straight to the real zip.
-# ---------------------------------------------------------------
-zip() {
-  if [[ "$1" == -h || "$1" == --help ]]; then
-    _usage "zip" "Zip a file or folder into <name>.zip, optionally with a password." \
-      "zip <file|dir> [-p [password]]" \
-      "zip folder1                # -> folder1.zip" \
-      "zip folder1 -p mypass      # -> folder1.zip, encrypted" \
-      "zip folder1 -p             # asks for the password (not shown, not in history)" \
-      "zip -r out.zip a b         # normal zip usage still works"
-    return 0
-  fi
+  let l:size = '---'
+  if l:file !=# '' && filereadable(l:file)
+    let l:bytes = getfsize(l:file)
+    if l:bytes >= 1048576
+      let l:size = printf('%.1f MB', l:bytes / 1048576.0)
+    elseif l:bytes >= 1024
+      let l:size = printf('%.1f KB', l:bytes / 1024.0)
+    else
+      let l:size = l:bytes . ' B'
+    endif
+  endif
 
-  # Wrapper mode only for: zip NAME | zip NAME -p | zip NAME -p PASS
-  local simple=0
-  if [[ $1 != -* && -e $1 ]]; then
-    (( $# == 1 )) && simple=1
-    [[ $2 == -p ]] && (( $# <= 3 )) && simple=1
-  fi
-  (( simple )) || { command zip "$@"; return }
+  " NOTE: GNU `stat -c`; on macOS perms/owner show '---'.
+  let l:perms = '---'
+  if l:file !=# ''
+    let l:raw = system('stat -c %a ' . shellescape(l:file))
+    if v:shell_error == 0
+      let l:perms = substitute(l:raw, '\s\+', '', 'g')
+    endif
+  endif
 
-  local src="${1%/}" out pass="" pass2=""
-  out="${src:t}.zip"
-  [[ -e $out ]] && { echo "zip: $out already exists" >&2; return 1; }
+  let l:owner = '---'
+  if l:file !=# ''
+    let l:raw = system('stat -c %U:%G ' . shellescape(l:file))
+    if v:shell_error == 0
+      let l:owner = substitute(l:raw, '\s\+', '', 'g')
+    endif
+  endif
 
-  if [[ $2 == -p ]]; then
-    pass="$3"
-    if [[ -z $pass ]]; then
-      read -rs "pass?Password: " </dev/tty; echo
-      read -rs "pass2?Again:    " </dev/tty; echo
-      [[ -n $pass && $pass == $pass2 ]] || { echo "zip: passwords empty or differ" >&2; return 1; }
-    fi
-  fi
+  let l:enc = &fileencoding !=# '' ? &fileencoding : &encoding
+  let l:lines = [
+        \ '  ' . l:name,
+        \ '  owner    ' . l:owner,
+        \ '',
+        \ '  ft       ' . (&filetype !=# '' ? &filetype : '-'),
+        \ '  enc      ' . l:enc,
+        \ '  fmt      ' . &fileformat,
+        \ '  perms    ' . l:perms,
+        \ '  size     ' . l:size,
+        \ '  modified ' . (&modified ? 'true' : 'false'),
+        \ '  readonly ' . (&readonly ? 'true' : 'false'),
+        \ '',
+        \ '  q / <Esc>  close',
+        \ ]
 
-  if [[ -z $pass ]]; then
-    command zip -r -- "$out" "$src"
-  elif (( $+commands[7z] )); then
-    7z a -tzip -mem=AES256 -p"$pass" -- "$out" "$src"   # real AES-256
-  else
-    command zip -r -P "$pass" -- "$out" "$src"          # ZipCrypto: weak
-  fi
-}
-
-# ---------------------------------------------------------------
-# tar <file|dir> [-p [password]]   create <name>.tar.gz (or .tar.gz.gpg with -p)
-#   Anything else (tar xzf x.tgz, tar -tf ..., etc.) goes straight to the real tar.
-# ---------------------------------------------------------------
-tar() {
-  if [[ "$1" == -h || "$1" == --help ]]; then
-    _usage "tar" "Pack a file or folder into <name>.tar.gz, optionally encrypted with gpg (AES256)." \
-      "tar <file|dir> [-p [password]]" \
-      "tar folder1                # -> folder1.tar.gz" \
-      "tar folder1 -p mypass      # -> folder1.tar.gz.gpg" \
-      "tar folder1 -p             # gpg asks for the passphrase" \
-      "tar xzf x.tgz              # normal tar usage still works"
-    return 0
-  fi
-
-  local simple=0
-  if [[ $1 != -* && -e $1 ]]; then
-    (( $# == 1 )) && simple=1
-    [[ $2 == -p ]] && (( $# <= 3 )) && simple=1
-  fi
-  (( simple )) || { command tar "$@"; return }
-
-  local src="${1%/}" out="${${1%/}:t}.tar.gz"
-
-  if [[ $2 != -p ]]; then
-    [[ -e $out ]] && { echo "tar: $out already exists" >&2; return 1; }
-    command tar czf "$out" -- "$src" && echo "created $out"
+  if !has('popupwin')
+    echo join(l:lines, "\n")
     return
-  fi
+  endif
 
-  (( $+commands[gpg] )) || { echo "tar: gpg is required for -p" >&2; return 1; }
-  out+=".gpg"
-  [[ -e $out ]] && { echo "tar: $out already exists" >&2; return 1; }
+  let l:width = 48
+  call popup_create(l:lines, {
+        \ 'pos':      'topleft',
+        \ 'line':     3,
+        \ 'col':      (&columns - l:width) / 2,
+        \ 'minwidth': l:width,
+        \ 'maxwidth': l:width,
+        \ 'border':   [],
+        \ 'padding':  [0, 1, 0, 1],
+        \ 'mapping':  1,
+        \ 'filter':   function('s:BufferInfoFilter'),
+        \ })
+endfunction
 
-  if [[ -n $3 ]]; then
-    command tar czf - -- "$src" | gpg --batch --yes --symmetric --cipher-algo AES256 \
-      --pinentry-mode loopback --passphrase-fd 3 -o "$out" 3<<<"$3"
-  else
-    command tar czf - -- "$src" | gpg --symmetric --cipher-algo AES256 -o "$out"
-  fi
-  [[ -s $out ]] && echo "created $out" || { rm -f "$out"; return 1; }
-}
-
-# ---------------------------------------------------------------
-# Completion for the wrappers
-# ---------------------------------------------------------------
-_tar_wrapper() {
-  if (( CURRENT == 2 )) && [[ $words[2] != -* ]]; then
-    _files                                   # tar <TAB>  -> files/dirs
-  elif (( CURRENT == 3 )) && [[ $words[2] != -* && -e $words[2] ]]; then
-    compadd -- -p                            # tar folder1 <TAB> -> -p
-  else
-    _tar "$@"                                # everything else: real tar completion
-  fi
-}
-compdef _tar_wrapper tar
-
-_zip_wrapper() {
-  if (( CURRENT == 3 )) && [[ $words[2] != -* && -e $words[2] ]]; then
-    compadd -- -p                            # zip folder1 <TAB> -> -p
-  else
-    _zip "$@"                                # everything else: real zip completion
-  fi
-}
-compdef _zip_wrapper zip
-
-
-extract() {
-  if [ -f "$1" ]; then
-    echo "==> $1"
-    case "$1" in
-      *.tar.bz2) tar xjf "$1" ;;
-      *.tar.gz)  tar xzf "$1" ;;
-      *.tar.xz)  tar xJf "$1" ;;
-      *.bz2)     bunzip2 "$1" ;;
-      *.rar)     unrar x "$1" ;;
-      *.gz)      gunzip "$1" ;;
-      *.tar)     tar xf "$1" ;;
-      *.tbz2)    tar xjf "$1" ;;
-      *.tgz)     tar xzf "$1" ;;
-      *.zip)     unzip "$1" ;;
-      *.Z)       uncompress "$1" ;;
-      *.7z)      7z x "$1" ;;
-      *)         echo "extract: unsupported archive: $1" ;;
-    esac
-  else
-    echo "extract: file not found: $1"
+function! s:BufferInfoFilter(winid, key)
+  if a:key ==# 'q' || a:key ==# "\<Esc>"
+    call popup_close(a:winid)
     return 1
-  fi
-}
+  endif
+  return 0
+endfunction
 
-try() {
-  local delay=5
-  if [[ $1 =~ ^[0-9]+$ ]]; then
-    delay=$1
-    shift
-  fi
-  until eval "$@"; do
-    echo "try: failed (exit $?), retrying in ${delay}s... (Ctrl+C to stop)" >&2
-    sleep "$delay"
-  done
-}
+nnoremap <silent> <leader>bi :call <SID>BufferInfo()<CR>
 
-# ==============================================================================
-# FILE PERMISSIONS & GROUPS
-# ==============================================================================
+" ── Buffer picker popup ───────────────────────────────────────
+" <C-j> opens a telescope-style picker: prompt (top-left), results
+" (below it) and a preview of the selected buffer (right).
+"   type                      filter buffers (fuzzy)
+"   <Down> <C-n> <C-j>        move the selection down (like j)
+"   <Up>   <C-p> <C-k>        move the selection up   (like k)
+"   <C-l> / <CR>              switch to the selected buffer
+"   <C-x>                     delete the selected buffer (refuses unsaved)
+"   <BS> <C-u> <C-w>          edit the query
+"   <Esc> / <C-c>             close
+" Flags: % current, # alternate, a active (shown), h hidden, + modified.
+" Icons need a Nerd Font (same as your statusline).
+let s:bp_popup  = 0    " prompt popup, owns the key filter
+let s:bp_res    = 0    " results popup
+let s:bp_prev   = 0    " preview popup (recreated on every move)
+let s:bp_extra  = []   " centred title popups
+let s:bp_all    = []
+let s:bp_shown  = []
+let s:bp_idx    = 1
+let s:bp_query  = ''
+let s:bp_loaded = []   " buffers we loaded only for previewing
+let s:bp_geo    = {}
 
-chp() {
-    if (( $# == 0 )) || [[ "$1" == -h || "$1" == --help ]]; then
-        _usage "chp" "Set permissions for owner (u), group (g), others (o) or all (a)." \
-          "chp <file|dir>... <u|g|o|a combo> <perms>" \
-          "chp d1 u rwx          # owner: read/write/execute" \
-          "chp d1 j.js g r-x     # group: read/execute on d1 and j.js" \
-          "chp d1 go r--         # group + others: read only" \
-          "chp d1 o -            # others: no permissions" \
-          "chp d1 a r-x          # everyone: read/execute"
-        printf '\nperms: rwx, rw-, r-x, r--, ---  (exact, like r-x)  or  -  (no permissions)\n'
-        return 0
-    fi
+let s:bp_icons = {
+      \ 'typescript': 0xe628, 'ts': 0xe628, 'tsx': 0xe628,
+      \ 'javascript': 0xe60c, 'js': 0xe60c, 'jsx': 0xe60c,
+      \ 'python': 0xe606, 'py': 0xe606,
+      \ 'vim': 0xe62b, 'lua': 0xe620, 'json': 0xe60b,
+      \ 'markdown': 0xe609, 'md': 0xe609,
+      \ 'sh': 0xe795, 'bash': 0xe795, 'zsh': 0xe795,
+      \ 'go': 0xe627, 'rust': 0xe7a8, 'rs': 0xe7a8,
+      \ 'c': 0xe61e, 'h': 0xe61e, 'cpp': 0xe61d, 'hpp': 0xe61d,
+      \ 'html': 0xe60e, 'css': 0xe614,
+      \ 'yaml': 0xe615, 'yml': 0xe615, 'toml': 0xe615,
+      \ 'netrw': 0xe5ff,
+      \ }
 
-    if (( $# < 3 )); then
-        echo "chp: need at least one file, a class, and perms" >&2
-        return 1
-    fi
+function! s:BpHighlights()
+  let l:bg = synIDattr(hlID('Normal'), 'bg#')
+  execute 'hi BpTitle guifg=#7aa2f7 ctermfg=75 gui=bold cterm=bold'
+        \ . (empty(l:bg) ? '' : ' guibg=' . l:bg)
+  hi BpPrompt guifg=#7aa2f7 ctermfg=75 gui=bold cterm=bold
+  hi BpNr     guifg=#1abc9c ctermfg=36
+  hi BpFlag   guifg=#1abc9c ctermfg=36
+  hi BpMark   gui=bold cterm=bold
+  hi BpIcon   guifg=#7aa2f7 ctermfg=75
+  hi BpCursor gui=reverse cterm=reverse
+  hi link BpDir   Comment
+  hi link BpCount Comment
+  for [l:t, l:g] in [['bp_mark', 'BpMark'], ['bp_nr', 'BpNr'],
+        \ ['bp_flag', 'BpFlag'], ['bp_icon', 'BpIcon'], ['bp_dir', 'BpDir'],
+        \ ['bp_prompt', 'BpPrompt'], ['bp_count', 'BpCount'],
+        \ ['bp_cursor', 'BpCursor']]
+    silent! call prop_type_add(l:t, {'highlight': l:g})
+  endfor
+endfunction
 
-    local who="${@: -2:1}" perms="${@: -1}"
-    local files=("${@:1:$(($# - 2))}")
-    local re_who='^[ugoa]+$'
-    local re_perms='^([r-][w-][x-]|[rwx]+|-)$'
+function! s:BpIcon(ft, ext)
+  for l:k in [a:ft, a:ext]
+    if l:k !=# '' && has_key(s:bp_icons, l:k)
+      return nr2char(s:bp_icons[l:k])
+    endif
+  endfor
+  return nr2char(0xf15b)
+endfunction
 
-    [[ "$who" =~ $re_who ]]     || { echo "chp: class must be letters from u,g,o,a" >&2; return 1; }
-    [[ "$perms" =~ $re_perms ]] || { echo "chp: perms must look like rwx, r-x, r--, rw or - (none)" >&2; return 1; }
+function! s:BpItems()
+  let l:cur   = bufnr('%')
+  let l:alt   = bufnr('#')
+  let l:infos = sort(getbufinfo({'buflisted': 1}), {a, b -> b.lastused - a.lastused})
+  let l:items = []
+  for l:inf in l:infos
+    let l:nr   = l:inf.bufnr
+    let l:name = l:inf.name
+    let l:tail = empty(l:name) ? '[No Name]' : fnamemodify(l:name, ':t')
+    if l:tail ==# '' | let l:tail = fnamemodify(l:name, ':~:.') | endif
+    let l:dir  = empty(l:name) ? '.' : fnamemodify(l:name, ':~:.:h')
+    let l:fl   = l:nr == l:cur ? '%' : (l:nr == l:alt ? '#' : ' ')
+    let l:fl  .= !l:inf.loaded ? ' ' : (empty(l:inf.windows) ? 'h' : 'a')
+    let l:fl  .= l:inf.changed ? '+' : ' '
+    call add(l:items, {
+          \ 'nr':    l:nr,
+          \ 'flags': l:fl,
+          \ 'tail':  l:tail,
+          \ 'dir':   l:dir,
+          \ 'lnum':  l:inf.lnum,
+          \ 'icon':  s:BpIcon(getbufvar(l:nr, '&filetype'), fnamemodify(l:name, ':e')),
+          \ 'text':  empty(l:name) ? l:tail : fnamemodify(l:name, ':~:.'),
+          \ })
+  endfor
+  return l:items
+endfunction
 
-    perms="${perms//-/}"
-
-    chmod "${who}=${perms}" -- "${files[@]}"
-}
-
-_chmod_rwx() {
-  local d=$1 sp=$2 out=""
-  if (( d & 4 )); then out+="${CG}r${Z}"; else out+="${CD}-${Z}"; fi
-  if (( d & 2 )); then out+="${CY}w${Z}"; else out+="${CD}-${Z}"; fi
-  if (( d & 1 )); then
-    case $sp in
-      s) out+="${B}${CM}s${Z}" ;;
-      t) out+="${B}${CM}t${Z}" ;;
-      *) out+="${CR}x${Z}" ;;
-    esac
+function! s:BpApply()
+  if empty(s:bp_query)
+    let s:bp_shown = copy(s:bp_all)
   else
-    case $sp in
-      s) out+="${B}${CM}S${Z}" ;;
-      t) out+="${B}${CM}T${Z}" ;;
-      *) out+="${CD}-${Z}" ;;
-    esac
-  fi
-  printf '%s' "$out"
-}
+    let l:done = 0
+    if exists('*matchfuzzy')
+      try
+        let s:bp_shown = matchfuzzy(s:bp_all, s:bp_query, {'key': 'text'})
+        let l:done = 1
+      catch
+      endtry
+    endif
+    if !l:done
+      let l:q = tolower(s:bp_query)
+      let s:bp_shown = filter(copy(s:bp_all), 'stridx(tolower(v:val.text), l:q) >= 0')
+    endif
+  endif
+  let s:bp_idx = 1
+endfunction
 
-_chmod_desc() {
-  local d=$1 kind=$2 rd wr ex res=""
-  if [[ $kind == directory ]]; then
-    rd="list names"; wr="create/delete/rename entries"; ex="enter (cd/access items)"
+" Append a string to a popup line and (optionally) give it a highlight.
+" Text-property columns are byte based, hence len().
+function! s:BpAdd(row, str, type)
+  if a:type !=# '' && len(a:str) > 0
+    call add(a:row.props, {'col': len(a:row.text) + 1, 'length': len(a:str), 'type': a:type})
+  endif
+  let a:row.text .= a:str
+endfunction
+
+function! s:BpRows()
+  let l:w = 0
+  for l:it in s:bp_shown
+    let l:w = max([l:w, strdisplaywidth(l:it.tail)])
+  endfor
+  let l:rows = []
+  let l:n = 0
+  for l:it in s:bp_shown
+    let l:n += 1
+    let l:sel = l:n == s:bp_idx
+    let l:row = {'text': '', 'props': []}
+    call s:BpAdd(l:row, l:sel ? '> ' : '  ', l:sel ? 'bp_mark' : '')
+    call s:BpAdd(l:row, printf('%3d', l:it.nr), 'bp_nr')
+    call s:BpAdd(l:row, ' ', '')
+    call s:BpAdd(l:row, l:it.flags, 'bp_flag')
+    call s:BpAdd(l:row, ' ', '')
+    call s:BpAdd(l:row, l:it.icon, 'bp_icon')
+    call s:BpAdd(l:row, ' ', '')
+    call s:BpAdd(l:row, l:it.tail . repeat(' ', l:w - strdisplaywidth(l:it.tail)), '')
+    call s:BpAdd(l:row, '  ', '')
+    call s:BpAdd(l:row, l:it.dir . '/:' . l:it.lnum, 'bp_dir')
+    call add(l:rows, l:row)
+  endfor
+  return l:rows
+endfunction
+
+function! s:BpPromptLine()
+  let l:cw    = s:bp_geo.lw - 4
+  let l:count = len(s:bp_shown) . ' / ' . len(s:bp_all)
+  let l:room  = l:cw - 2 - 1 - strdisplaywidth(l:count) - 1
+  let l:q     = s:bp_query
+  while !empty(l:q) && strdisplaywidth(l:q) > l:room
+    let l:q = strcharpart(l:q, 1)
+  endwhile
+  let l:row = {'text': '', 'props': []}
+  call s:BpAdd(l:row, '> ', 'bp_prompt')
+  call s:BpAdd(l:row, l:q, '')
+  call s:BpAdd(l:row, ' ', 'bp_cursor')
+  let l:pad = l:cw - strdisplaywidth(l:row.text) - strdisplaywidth(l:count)
+  call s:BpAdd(l:row, repeat(' ', max([l:pad, 1])), '')
+  call s:BpAdd(l:row, l:count, 'bp_count')
+  return l:row
+endfunction
+
+function! s:BpPreview()
+  if s:bp_prev
+    silent! call popup_close(s:bp_prev)
+    let s:bp_prev = 0
+  endif
+  if empty(s:bp_shown) | return | endif
+  let l:it = s:bp_shown[s:bp_idx - 1]
+  let l:g  = s:bp_geo
+  let l:opts = {
+        \ 'pos': 'topleft', 'line': l:g.top, 'col': l:g.rcol,
+        \ 'minwidth': l:g.rw - 4, 'maxwidth': l:g.rw - 4,
+        \ 'minheight': l:g.h - 2, 'maxheight': l:g.h - 2,
+        \ 'border': [], 'padding': [0, 1, 0, 1],
+        \ 'borderhighlight': ['Comment'],
+        \ 'borderchars': ['─', '│', '─', '│', '┌', '┐', '┘', '└'],
+        \ 'highlight': 'Normal', 'wrap': 0, 'scrollbar': 0,
+        \ }
+  let l:nr = l:it.nr
+  if !bufloaded(l:nr)
+    let l:f = bufname(l:nr)
+    if l:f ==# '' || getbufvar(l:nr, '&buftype') !=# '' || !filereadable(l:f)
+          \ || getfsize(l:f) > 2 * 1024 * 1024
+      let s:bp_prev = popup_create(['  (no preview)'], l:opts)
+      return
+    endif
+    if index(s:bp_loaded, l:nr) < 0 | call add(s:bp_loaded, l:nr) | endif
+    silent! call bufload(l:nr)
+  endif
+  let s:bp_prev = popup_create(l:nr, l:opts)
+  call win_execute(s:bp_prev, 'call cursor(' . l:it.lnum . ', 1) | normal! zz')
+endfunction
+
+function! s:BpRefresh()
+  call popup_settext(s:bp_popup, [s:BpPromptLine()])
+  if empty(s:bp_shown)
+    let l:msg = '  no matches'
+    call popup_settext(s:bp_res, [{'text': l:msg,
+          \ 'props': [{'col': 1, 'length': len(l:msg), 'type': 'bp_dir'}]}])
   else
-    rd="read contents"; wr="modify contents"; ex="execute"
-  fi
-  (( d & 4 )) && res+="${res:+, }${CG}${rd}${Z}"
-  (( d & 2 )) && res+="${res:+, }${CY}${wr}${Z}"
-  (( d & 1 )) && res+="${res:+, }${CR}${ex}${Z}"
-  printf '%s' "${res:-${CD}no access${Z}}"
-}
+    call popup_settext(s:bp_res, s:BpRows())
+    call win_execute(s:bp_res, 'call cursor(' . s:bp_idx . ', 1)')
+  endif
+  call s:BpPreview()
+  redraw
+endfunction
 
-_chmod_path_info() {
-  local p=$1 out
-  if command -v stat >/dev/null 2>&1; then
-    out=$(stat -c '%a %U:%G' -- "$p" 2>/dev/null) \
-      || out=$(stat -f '%Lp %Su:%Sg' -- "$p" 2>/dev/null)
-    [[ -n $out ]] && { printf '%s\n' "$out"; return 0; }
-  fi
+function! s:BpMove(delta)
+  let l:n = len(s:bp_shown)
+  if l:n == 0 | return | endif
+  let s:bp_idx = (s:bp_idx - 1 + a:delta + l:n) % l:n + 1
+  call s:BpRefresh()
+endfunction
 
-  local perms links owner group rest i r w x v oct="" sp=0
-  read -r perms links owner group rest <<<"$(command ls -ld -- "$p")" || return 1
-  [[ -n $perms ]] || return 1
-  for i in 0 1 2; do
-    r=${perms:$((1 + i*3)):1}
-    w=${perms:$((2 + i*3)):1}
-    x=${perms:$((3 + i*3)):1}
-    v=0
-    [[ $r == r ]] && v=$((v + 4))
-    [[ $w == w ]] && v=$((v + 2))
-    [[ $x == [xst] ]] && v=$((v + 1))
-    oct+=$v
-    case "$i$x" in
-      0[sS]) sp=$((sp + 4)) ;;
-      1[sS]) sp=$((sp + 2)) ;;
-      2[tT]) sp=$((sp + 1)) ;;
-    esac
-  done
-  printf '%s%s %s:%s\n' "$sp" "$oct" "$owner" "$group"
-}
-
-chmod_explain() {
-  local arg=$1 mode target="" kind=file info own=""
-  local s u g o suid sgid sticky us gs ts sym tc
-  local CG="" CY="" CR="" CM="" CC="" CD="" B="" Z=""
-  local crit=() warn=() note=() m
-
-  if [[ -z $arg || $arg == -h || $arg == --help ]]; then
-    _usage "chmod_explain" "Decode a numeric mode or an existing path's permissions, with a risk review." \
-      "chmod_explain <octal-mode | path>" \
-      "chmod_explain 0644        # decode a numeric mode" \
-      "chmod_explain 4755        # setuid, explained" \
-      "chmod_explain ~/.ssh      # decode an existing path"
-    printf '\nColors: auto on a terminal; NO_COLOR disables; EXPLAIN_CHMOD_COLOR=always forces.\n'
-    return 1
-  fi
-
-  if [[ -e $arg || -L $arg ]]; then
-    target=$arg
-    info=$(_chmod_path_info "$target") || return 1
-    mode=${info%% *}
-    own=${info#* }
-    [[ -d $target ]] && kind=directory
-  elif [[ $arg =~ ^[0-7]{3,4}$ ]]; then
-    mode=$arg
-  else
-    echo "chmod_explain: '$arg' is neither an existing path nor an octal mode" >&2
-    return 1
-  fi
-  while (( ${#mode} < 4 )); do mode=0$mode; done
-
-  if [[ ${EXPLAIN_CHMOD_COLOR:-} == always || ( -t 1 && -z ${NO_COLOR:-} ) ]]; then
-    CG=$'\e[32m'; CY=$'\e[33m'; CR=$'\e[31m'; CM=$'\e[35m'
-    CC=$'\e[36m'; CD=$'\e[2m';  B=$'\e[1m';   Z=$'\e[0m'
-  fi
-
-  s=${mode:0:1}; u=${mode:1:1}; g=${mode:2:1}; o=${mode:3:1}
-  suid=$(( s & 4 )); sgid=$(( s & 2 )); sticky=$(( s & 1 ))
-  us=""; gs=""; ts=""
-  (( suid ))   && us=s
-  (( sgid ))   && gs=s
-  (( sticky )) && ts=t
-
-  sym="$(_chmod_rwx "$u" "$us")$(_chmod_rwx "$g" "$gs")$(_chmod_rwx "$o" "$ts")"
-  tc=-; [[ $kind == directory ]] && tc="${B}${CC}d${Z}"
-
-  if [[ -n $target ]]; then
-    printf '%s%s%s  (%s%s%s, owner %s%s%s)\n' \
-      "$B" "$target" "$Z" "$CC" "$kind" "$Z" "$CM" "$own" "$Z"
-  fi
-  printf '%sMode:%s %s%s%s  %s%s\n' "$B" "$Z" "$B" "$mode" "$Z" "$tc" "$sym"
-  printf '  %suser  (owner):%s %s%s%s  %s\n' "$B$CC" "$Z" "$B" "$u" "$Z" "$(_chmod_desc "$u" "$kind")"
-  printf '  %sgroup:        %s %s%s%s  %s\n'  "$B$CC" "$Z" "$B" "$g" "$Z" "$(_chmod_desc "$g" "$kind")"
-  printf '  %sother:        %s %s%s%s  %s\n'  "$B$CC" "$Z" "$B" "$o" "$Z" "$(_chmod_desc "$o" "$kind")"
-
-  printf '%sSpecial bits:%s\n' "$B" "$Z"
-  if (( ! s )); then
-    printf '  %snone%s\n' "$CD" "$Z"
-  else
-    if (( suid )); then
-      if [[ $kind == file ]]; then
-        printf '  %s%ssetuid (4):%s %sruns with the file OWNER'\''s privileges, not the caller'\''s%s\n' "$B" "$CR" "$Z" "$CR" "$Z"
-      else
-        printf '  %ssetuid (4):%s set on a directory; ignored on Linux\n' "$B$CM" "$Z"
-      fi
-    fi
-    if (( sgid )); then
-      if [[ $kind == file ]]; then
-        printf '  %s%ssetgid (2):%s %sruns with the file'\''s GROUP privileges%s\n' "$B" "$CY" "$Z" "$CY" "$Z"
-      else
-        printf '  %ssetgid (2):%s new files in this directory inherit its group\n' "$B$CM" "$Z"
-      fi
-    fi
-    if (( sticky )); then
-      if [[ $kind == directory ]]; then
-        printf '  %ssticky (1):%s only a file'\''s owner (or dir owner/root) can delete or rename entries\n' "$B$CM" "$Z"
-      else
-        printf '  %ssticky (1):%s set on a file; ignored on modern Linux\n' "$B$CM" "$Z"
-      fi
-    fi
-  fi
-
-  if [[ $kind == file ]]; then
-    if (( suid )); then
-      if (( o & 1 )); then
-        crit+=("setuid + world-executable: any user runs this as the owner")
-      else
-        crit+=("setuid file: privilege-escalation target, audit carefully")
-      fi
-    fi
-    (( sgid )) && warn+=("setgid file: runs with group privileges")
-    (( suid && ! (u & 1) )) && note+=("'S' in user slot: setuid set but owner has no execute, so it has no effect")
-    (( sgid && ! (g & 1) )) && note+=("'S' in group slot: setgid set but group has no execute")
-  fi
-  if (( o & 2 )); then
-    if [[ $kind == directory ]] && (( sticky )); then
-      note+=("world-writable but sticky (like /tmp): users can't delete each other's files")
-    else
-      crit+=("world-writable: any user can modify this")
-    fi
-  fi
-  (( (g & 2) && ! (o & 2) )) && warn+=("group-writable: every group member can modify this")
-  [[ $mode == 0777 ]] && crit+=("777: full access for everyone, almost never necessary")
-  (( (o & 4) && ! (g & 4) )) && note+=("other can read but group cannot (unusual, usually a mistake)")
-  (( o > g || g > u )) && note+=("a less-specific class has MORE access than a more-specific one (user >= group >= other is typical)")
-  (( ! (u | g | o) )) && note+=("no permissions for anyone (only root can access)")
-
-  if (( ${#crit[@]} + ${#warn[@]} + ${#note[@]} )); then
-    printf '%sRisk review:%s\n' "$B" "$Z"
-    for m in "${crit[@]}"; do printf '  %s%s[RISK]%s %s%s%s\n' "$B" "$CR" "$Z" "$CR" "$m" "$Z"; done
-    for m in "${warn[@]}"; do printf '  %s%s[WARN]%s %s%s%s\n' "$B" "$CY" "$Z" "$CY" "$m" "$Z"; done
-    for m in "${note[@]}"; do printf '  %s[info]%s %s%s%s\n' "$CC" "$Z" "$CD" "$m" "$Z"; done
-  else
-    printf '%sRisk review:%s %snothing unusual%s\n' "$B" "$Z" "$CG" "$Z"
-  fi
-}
-
-setg() {
-    if (( $# < 2 )) || [[ "$1" == -h || "$1" == --help ]]; then
-        _usage "setg" "Add a group to files or folders via ACL. Default perms: rwx." \
-          "setg <file|dir>... <group> [perms]" \
-          "setg ./shared devs         # group 'devs' gets rwx" \
-          "setg ./shared devs rx      # group 'devs' gets r-x" \
-          "setg a.txt b.txt devs r    # two files, read-only"
-        return 1
-    fi
-    local perms="rwx" group re='^([r-][w-][x-]|[rwx]+)$'
-    local -a args=("$@")
-    if (( ${#args[@]} >= 3 )) && [[ "${args[-1]}" =~ $re ]]; then
-        perms="${args[-1]}"
-        unset 'args[-1]'
-    fi
-    group="${args[-1]}"
-    unset 'args[-1]'
-    local -a files=("${args[@]}")
-    setfacl -m "g:${group}:${perms}" -- "${files[@]}" 2>/dev/null \
-        || sudo setfacl -m "g:${group}:${perms}" -- "${files[@]}"
-}
-
-rmg() {
-    if (( $# < 2 )) || [[ "$1" == -h || "$1" == --help ]]; then
-        _usage "rmg" "Remove a group's ACL entry from files or folders." \
-          "rmg <file|dir>... <group>" \
-          "rmg ./shared devs       # remove group 'devs' from ./shared" \
-          "rmg a.txt b.txt devs    # from two files"
-        return 1
-    fi
-    local group="${@: -1}"
-    local -a files=("${@:1:$(($# - 1))}")
-    setfacl -x "g:${group}" -- "${files[@]}" 2>/dev/null \
-        || sudo setfacl -x "g:${group}" -- "${files[@]}"
-}
-
-lg() {
-    if (( $# == 0 )) || [[ "$1" == -h || "$1" == --help ]]; then
-        _usage "lg" "Show the ACL group entries on paths." \
-          "lg <file|dir>..." \
-          "lg ./shared        # group ACLs on ./shared" \
-          "lg a.txt b.txt     # several paths"
-        return 1
-    fi
-    getfacl --omit-header --absolute-names -- "$@" | command grep -E '^(# file|group)'
-}
-
-lga() {
-    if [[ "$1" == -h || "$1" == --help ]]; then
-        _usage "lga" "List every group on the system, sorted." \
-          "lga" \
-          "lga              # all groups" \
-          "lga | grep dev   # filter"
-        return 0
-    fi
-    if [[ "$(uname)" == "Darwin" ]]; then
-        dscl . list /Groups | sort
-    else
-        getent group | cut -d: -f1 | sort
-    fi
-}
-
-# ==============================================================================
-# GIT HELPERS
-# ==============================================================================
-
-gitroot() {
-  if [[ "$1" == -h || "$1" == --help ]]; then
-    _usage "gitroot" "Change to the top-level directory of the current git repo." \
-      "gitroot" \
-      "cd src/components && gitroot   # back to the repo root"
-    return 0
-  fi
-  local root
-  root=$(git rev-parse --show-toplevel 2>/dev/null) || {
-    echo "Not inside a Git repository" >&2
-    return 1
-  }
-  cd "$root"
-}
-
-gittest() {
-  if [[ "$1" == -h || "$1" == --help ]]; then
-    _usage "gittest" "Load ~/.ssh/fd into the agent and check the GitHub SSH connection." \
-      "gittest" \
-      "gittest"
-    return 0
-  fi
-  ssh-add ~/.ssh/fd 2>/dev/null
-  ssh -T git@github.com
-}
-
-gitadd() {
-  local key="" arg_name="fadedreams" arg_email="fadedreams7@gmail.com"
-
-  if [[ "$1" == -h || "$1" == --help ]]; then
-    _usage "gitadd" "Load an SSH key into the agent and set the global git user.name/user.email." \
-      "gitadd [KEY_PATH | -ssh_private KEY_PATH] [-name NAME] [-email EMAIL]" \
-      "gitadd ~/.ssh/fd" \
-      "gitadd -ssh_private ~/.ssh/fd" \
-      "gitadd -ssh_private ~/.ssh/fd -name \"Other\" -email other@example.com"
-    return 0
-  fi
-
-  while [[ $# -gt 0 ]]; do
-    case "$1" in
-      -name)
-        [[ -z "$2" ]] && { echo "-name needs a value"; return 1; }
-        arg_name="$2"; shift 2 ;;
-      -email)
-        [[ -z "$2" ]] && { echo "-email needs a value"; return 1; }
-        arg_email="$2"; shift 2 ;;
-      -ssh_private)
-        [[ -z "$2" ]] && { echo "-ssh_private needs a path"; return 1; }
-        key="$2"; shift 2 ;;
-      -*)
-        echo "Unknown option: $1"
-        _usage "gitadd" "Load an SSH key and set the git identity." \
-          "gitadd [KEY_PATH | -ssh_private KEY_PATH] [-name NAME] [-email EMAIL]"
-        return 1 ;;
-      *)
-        key="$1"; shift ;;
-    esac
-  done
-
-  if [[ -n "$key" ]]; then
-    key="${key/#\~/$HOME}"
-
-    if [[ ! -f "$key" ]]; then
-      echo "Key not found: $key"
-      return 1
-    fi
-
-    ssh-add -l > /dev/null 2>&1
-    if [[ $? -eq 2 ]]; then
-      eval "$(ssh-agent -s)" > /dev/null
-    fi
-
-    ssh-add "$key" || return 1
-  fi
-
-  git config --global user.name "$arg_name"
-  git config --global user.email "$arg_email"
-
-  gitme
-}
-
-gitme() {
-  if [[ "$1" == -h || "$1" == --help ]]; then
-    _usage "gitme" "Show the git user.name and user.email currently configured." \
-      "gitme" \
-      "gitme"
-    return 0
-  fi
-  local name email
-  name=$(git config user.name)
-  email=$(git config user.email)
-
-  if [[ -z "$name" && -z "$email" ]]; then
-    echo "No git user configured."
-    return 1
-  fi
-
-  echo "Name:   ${name:-<not set>}"
-  echo "Email:  ${email:-<not set>}"
-  echo "Source: $(git config --show-origin --get user.email | cut -f1)"
-}
-
-gitssh() {
-  if [[ "$1" == -h || "$1" == --help ]]; then
-    _usage "gitssh" "Convert an HTTPS git URL to SSH (git@host:path), or convert a remote in this repo." \
-      "gitssh [https-url | remote]" \
-      "gitssh https://github.com/fadedreams/chaos_eng_node_1.git" \
-      "gitssh                 # origin of the current repo" \
-      "gitssh upstream        # the 'upstream' remote"
-    return 0
-  fi
-  local conv='s#^https://([^@/]+@)?([^/]+)/(.+)$#git@\2:\3#'
-
-  if [[ "$1" == https://* ]]; then
-    sed -E "$conv" <<< "$1"
+function! s:BpDelete()
+  if empty(s:bp_shown) | return | endif
+  let l:nr  = s:bp_shown[s:bp_idx - 1].nr
+  let l:old = {}
+  for l:it in s:bp_all | let l:old[l:it.nr] = l:it.flags | endfor
+  silent! call popup_close(s:bp_prev)
+  let s:bp_prev = 0
+  try
+    execute 'silent bdelete ' . l:nr
+  catch
+    echohl WarningMsg
+    echo '[bp] ' . substitute(v:exception, '^Vim\%((\a\+)\)\=:', '', '')
+    echohl None
+    call s:BpPreview()
     return
-  fi
+  endtry
+  let s:bp_all = s:BpItems()
+  for l:it in s:bp_all
+    if has_key(l:old, l:it.nr) | let l:it.flags = l:old[l:it.nr] | endif
+  endfor
+  if empty(s:bp_all)
+    call popup_close(s:bp_popup)
+    return
+  endif
+  let l:keep = s:bp_idx
+  call s:BpApply()
+  let s:bp_idx = min([l:keep, max([len(s:bp_shown), 1])])
+  call s:BpRefresh()
+endfunction
 
-  local remote="${1:-origin}" url new
-  url=$(git remote get-url "$remote" 2>/dev/null) || {
-    echo "gitssh: no remote named '$remote'" >&2
-    return 1
-  }
+" Key handling inside the picker.
+"   <C-j> / <C-n> / <Down>  move selection down (like j)
+"   <C-k> / <C-p> / <Up>    move selection up   (like k)
+" <NL> is the plain LF byte that a terminal sends for Ctrl+j when it is not
+" using an escape-sequence encoding, so both forms are handled.
+function! s:BpFilter(winid, key)
+  if a:key ==# "\<Esc>" || a:key ==# "\<C-c>"
+    call popup_close(a:winid)
+  elseif a:key ==# "\<C-l>" || a:key ==# "\<CR>"
+    if !empty(s:bp_shown)
+      call popup_close(a:winid, s:bp_shown[s:bp_idx - 1].nr)
+    endif
+  elseif a:key ==# "\<C-x>"
+    call s:BpDelete()
+  elseif a:key ==# "\<Down>" || a:key ==# "\<C-n>" || a:key ==# "\<C-j>" || a:key ==# "\<NL>"
+    call s:BpMove(1)
+  elseif a:key ==# "\<Up>" || a:key ==# "\<C-p>" || a:key ==# "\<C-k>"
+    call s:BpMove(-1)
+  elseif a:key ==# "\<BS>" || a:key ==# "\x7f" || a:key ==# "\<C-h>"
+    let s:bp_query = strcharpart(s:bp_query, 0, max([strchars(s:bp_query) - 1, 0]))
+    call s:BpApply() | call s:BpRefresh()
+  elseif a:key ==# "\<C-u>"
+    let s:bp_query = ''
+    call s:BpApply() | call s:BpRefresh()
+  elseif a:key ==# "\<C-w>"
+    let s:bp_query = substitute(s:bp_query, '\s*\S*$', '', '')
+    call s:BpApply() | call s:BpRefresh()
+  elseif a:key[0] !=# "\x80" && a:key !~# '[[:cntrl:]]'
+    let s:bp_query .= a:key
+    call s:BpApply() | call s:BpRefresh()
+  endif
+  " swallow every key so nothing leaks into the buffer behind the popup
+  return 1
+endfunction
 
-  if [[ "$url" != https://* ]]; then
-    echo "gitssh: '$remote' is already not HTTPS: $url"
-    return 0
-  fi
+function! s:BpCleanup()
+  for l:id in [s:bp_res, s:bp_prev] + s:bp_extra
+    if l:id | silent! call popup_close(l:id) | endif
+  endfor
+  let s:bp_res   = 0
+  let s:bp_prev  = 0
+  let s:bp_extra = []
+endfunction
 
-  new=$(sed -E "$conv" <<< "$url")
-  git remote set-url "$remote" "$new" && echo "$remote: $url -> $new"
-}
+" Runs after the prompt popup is gone, so switching buffers here is safe.
+function! s:BpDone(winid, result)
+  let s:bp_popup = 0
+  call s:BpCleanup()
+  let l:pick = type(a:result) == v:t_number ? a:result : 0
+  " unload buffers that were only loaded to be previewed
+  for l:nr in s:bp_loaded
+    if l:nr != l:pick && bufloaded(l:nr) && !getbufvar(l:nr, '&modified')
+          \ && empty(win_findbuf(l:nr))
+      silent! execute 'bunload ' . l:nr
+    endif
+  endfor
+  let s:bp_loaded = []
+  if l:pick > 0 && buflisted(l:pick)
+    try
+      execute 'buffer ' . l:pick
+    catch
+      echohl WarningMsg
+      echo '[bp] ' . substitute(v:exception, '^Vim\%((\a\+)\)\=:', '', '')
+      echohl None
+    endtry
+  endif
+endfunction
 
-# gitaddr <https-or-ssh-url>   set the origin remote
-gitaddr() {
-  local url="$1" new
+function! s:BpTitle(text, line, col, w)
+  let l:t = ' ' . a:text . ' '
+  call add(s:bp_extra, popup_create(l:t, {
+        \ 'pos': 'topleft', 'line': a:line,
+        \ 'col': a:col + (a:w - strdisplaywidth(l:t)) / 2,
+        \ 'highlight': 'BpTitle', 'zindex': 200, 'wrap': 0,
+        \ }))
+endfunction
 
-  if [[ -z "$url" || "$url" == -h || "$url" == --help ]]; then
-    _usage "gitaddr" "Set the origin remote (adds it if missing)." \
-      "gitaddr <https-or-ssh-url>" \
-      "gitaddr https://github.com/user/repo.git" \
-      "gitaddr git@github.com:user/repo.git"
-    return 1
-  fi
+function! s:BpGeometry()
+  " Overall size: tweak these to taste
+  let l:total = min([max([float2nr(&columns * 0.6), 60]), &columns - 4])
+  let l:h     = min([max([float2nr(&lines * 0.5), 12]), &lines - 4])
 
-  if [[ "$url" == http://* || "$url" == https://* ]]; then
-    # Strip scheme and optional user@, then turn the first "/" into ":"
-    new=$(sed -E 's#^https?://([^@/]+@)?([^/]+)/(.+)$#git@\2:\3#' <<< "$url")
-  elif [[ "$url" == git@* ]]; then
-    new="$url"
+  " List gets 35% of the width, preview gets the rest
+  let l:lw = max([float2nr(l:total * 0.35), 30])
+  let l:rw = max([l:total - l:lw - 1, 20])
+
+  " Centered both ways (the -2 leaves room for the statusline and cmdline)
+  let l:col = max([(&columns - l:total) / 2, 1])
+  let l:top = max([(&lines - 2 - l:h) / 2, 1])
+  return {'top': l:top, 'col': l:col, 'lw': l:lw, 'rw': l:rw,
+        \ 'rcol': l:col + l:lw + 1, 'h': l:h}
+endfunction
+
+function! s:BpToggle()
+  if !has('popupwin')
+    echo '[bp] this Vim has no popup support'
+    return
+  endif
+  if s:bp_popup && !empty(popup_getpos(s:bp_popup))
+    call popup_close(s:bp_popup)
+    return
+  endif
+  call s:BpHighlights()
+  let s:bp_all = s:BpItems()
+  if empty(s:bp_all)
+    echo '[bp] no listed buffers'
+    return
+  endif
+  let s:bp_query  = ''
+  let s:bp_loaded = []
+  call s:BpApply()
+  " like the telescope look: start on the 2nd entry (the alternate buffer)
+  if len(s:bp_shown) > 1 | let s:bp_idx = 2 | endif
+
+  let s:bp_geo = s:BpGeometry()
+  let l:g = s:bp_geo
+  let l:base = {
+        \ 'pos': 'topleft', 'col': l:g.col,
+        \ 'minwidth': l:g.lw - 4, 'maxwidth': l:g.lw - 4,
+        \ 'border': [], 'padding': [0, 1, 0, 1],
+        \ 'borderhighlight': ['Comment'],
+        \ 'borderchars': ['─', '│', '─', '│', '┌', '┐', '┘', '└'],
+        \ 'highlight': 'Normal', 'wrap': 0, 'scrollbar': 0,
+        \ }
+
+  let s:bp_res = popup_create([''], extend(copy(l:base), {
+        \ 'line': l:g.top + 3,
+        \ 'minheight': l:g.h - 5, 'maxheight': l:g.h - 5,
+        \ 'cursorline': 1,
+        \ }))
+  let s:bp_extra = []
+  call s:BpTitle('Buffers',      l:g.top,     l:g.col,  l:g.lw)
+  call s:BpTitle('Results',      l:g.top + 3, l:g.col,  l:g.lw)
+  call s:BpTitle('Grep Preview', l:g.top,     l:g.rcol, l:g.rw)
+
+  let s:bp_popup = popup_create([''], extend(copy(l:base), {
+        \ 'line': l:g.top,
+        \ 'minheight': 1, 'maxheight': 1,
+        \ 'mapping': 0,
+        \ 'filter': function('s:BpFilter'),
+        \ 'callback': function('s:BpDone'),
+        \ }))
+  call s:BpRefresh()
+endfunction
+
+" vim-tmux-navigator maps <C-j> (pane down) when plugins load, which is
+" after this file is read. Mapping on VimEnter makes ours win.
+"
+" Two mappings on purpose: terminals/tmux with modifyOtherKeys send Ctrl+j
+" as an escape sequence once Vim has seen one (e.g. after Ctrl+l in the
+" popup), after which a plain LF no longer matches <C-j>. <C-j> covers the
+" escape-sequence form and <NL> covers the plain LF byte.
+function! s:MapBufPicker()
+  nnoremap <silent> <C-j> :call <SID>BpToggle()<CR>
+  nnoremap <silent> <NL>  :call <SID>BpToggle()<CR>
+endfunction
+
+" Applied now, on VimEnter, and again on every BufEnter (it's an
+" idempotent, global mapping), so a plugin or a re-sourced vimrc that
+" redefines <C-j> later can't leave it dead.
+call s:MapBufPicker()
+augroup BufPickerMap
+  autocmd!
+  autocmd VimEnter,BufEnter * call s:MapBufPicker()
+augroup END
+
+" Fallbacks that don't depend on the terminal / tmux passing <C-j> through:
+"   :BufPicker  or  <leader>bj
+command! -bar BufPicker  call s:BpToggle()
+command! -bar BuffPicker call s:BpToggle()
+nnoremap <silent> <leader>bj :call <SID>BpToggle()<CR>
+
+" Misc
+nnoremap <C-/> :nohlsearch<CR>:diffupdate<CR>:redraw!<CR>
+nnoremap <C-_> :nohlsearch<CR>:diffupdate<CR>:redraw!<CR>
+
+nnoremap <leader>rr :%s/\<<C-r><C-w>\>/<C-r><C-w>/gI<Left><Left><Left>
+
+" ── UI Toggles ────────────────────────────────────────────────
+nnoremap <silent> <leader>ir :set relativenumber!<CR>
+
+function! s:ToggleColorcolumn()
+  if &colorcolumn == '120'
+    set colorcolumn=
   else
-    echo "gitaddr: unrecognized URL format: $url" >&2
-    return 1
-  fi
+    set colorcolumn=120
+  endif
+endfunction
+nnoremap <silent> <leader>ic :call <SID>ToggleColorcolumn()<CR>
 
-  # Use set-url if origin exists, otherwise add it
-  if git remote get-url origin >/dev/null 2>&1; then
-    git remote set-url origin "$new"
+function! s:ToggleBackground()
+  if &background ==# 'dark'
+    set background=light
   else
-    git remote add origin "$new"
-  fi && echo "origin -> $new"
-}
+    set background=dark
+  endif
+endfunction
+nnoremap <silent> <leader>uc :call <SID>ToggleBackground()<CR>
 
-
-scan_leaks() {
-  if [[ "$1" == -h || "$1" == --help ]]; then
-    _usage "scan_leaks" "Scan only the STAGED changes for secrets (gitleaks if installed, else built-in checks)." \
-      "scan_leaks" \
-      "git add -A && scan_leaks"
-    return 0
-  fi
-
-  git rev-parse --is-inside-work-tree >/dev/null 2>&1 || {
-    echo "scan_leaks: not inside a Git repository" >&2; return 2; }
-  if git diff --cached --quiet; then
-    echo "scan_leaks: no staged changes"; return 0
-  fi
-
-  if command -v gitleaks >/dev/null 2>&1; then
-    echo "Scanning staged changes with gitleaks..."
-    local -a gl=(gitleaks protect --staged --redact --no-banner)
-    gitleaks git --help >/dev/null 2>&1 && gl=(gitleaks git --pre-commit --staged --redact --no-banner)
-    "${gl[@]}" || { echo "BLOCKED: gitleaks found a potential secret." >&2; return 1; }
+function! s:ToggleFoldcolumn()
+  if &foldcolumn == 0
+    set foldcolumn=1
   else
-    echo "gitleaks not found; using built-in checks."
-  fi
+    set foldcolumn=0
+  endif
+endfunction
+nnoremap <silent> <leader>if :call <SID>ToggleFoldcolumn()<CR>
 
-  local added names pat hit=0
-  added=$(git diff --cached --no-ext-diff --unified=0 --diff-filter=ACMR -- . \
-    ':(exclude)*.lock' ':(exclude)package-lock.json' ':(exclude)yarn.lock' ':(exclude)pnpm-lock.yaml' \
-    | grep '^+' | grep -v '^+++ ' | sed 's/^+//')
-
-  names=$(git diff --cached --name-only --diff-filter=ACMR | grep -Ei \
-    '(^|/)(\.env($|\.)|\.npmrc$|\.pypirc$|\.netrc$|credentials(\.json)?$|id_(rsa|dsa|ecdsa|ed25519)$|.*\.(pem|p12|pfx|key|keystore|jks)$)')
-
-  pat='-----BEGIN ([A-Z0-9 ]+ )?PRIVATE KEY-----|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|gh[pousr]_[A-Za-z0-9]{30,255}|github_pat_[A-Za-z0-9_]{50,255}|glpat-[A-Za-z0-9_-]{20,255}|xox[baprs]-[A-Za-z0-9-]{10,255}|sk_live_[A-Za-z0-9]{16,255}|(password|passwd|secret|token|api[_-]?key|private[_-]?key)[[:space:]]*[:=][[:space:]]*["'\'']?[^"'\''[:space:]]{8,}'
-  if printf '%s\n' "$added" | grep -Eqi "$pat"; then hit=1; fi
-
-  if [[ -n "$names" || $hit -eq 1 ]]; then
-    echo "BLOCKED: potential secrets found in staged changes:" >&2
-    if [[ -n "$names" ]]; then
-      echo "  sensitive file(s):" >&2
-      sed 's/^/    /' <<< "$names" >&2
-    fi
-    (( hit )) && echo "  added lines match a secret pattern (content not shown)" >&2
-    echo "Review: git diff --cached    Unstage: git restore --staged <file>" >&2
-    echo "If a real credential was exposed, rotate it immediately." >&2
-    return 1
-  fi
-
-  echo "Secret scan passed."
-}
-
-# ==============================================================================
-# CLIPBOARD: clip / clip_show
-# ==============================================================================
-
-_clip_spinner() {
-    [ -t 2 ] || return 0
-    local frames='⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏'
-    local i=$(( $1 % 10 ))
-    printf '\r\033[K%s %s' "${frames:$i:1}" "$2" >&2
-}
-
-_clip_bar() {
-    [ -t 2 ] || return 0
-    local cur=$1 total=$2 width=30 pct filled i bar=""
-    [ "$total" -gt 0 ] || total=1
-    if [ "$cur" -gt "$total" ]; then cur=$total; fi
-    pct=$(( cur * 100 / total ))
-    filled=$(( pct * width / 100 ))
-    for (( i = 0; i < width; i++ )); do
-        if [ "$i" -lt "$filled" ]; then bar+="█"; else bar+="░"; fi
-    done
-    printf '\r\033[K[%s] %3d%%  %d/%d KB' "$bar" "$pct" $(( cur / 1024 )) $(( total / 1024 )) >&2
-}
-
-_clip_progress_clear() {
-    [ -t 2 ] || return 0
-    printf '\r\033[K' >&2
-}
-
-_clip_stream() {
-    local f=$1 total=$2 q=$3 chunk=65535 off=0 i=0 cur
-    while [ "$off" -lt "$total" ]; do
-        dd if="$f" bs=$chunk skip=$i count=1 2>/dev/null
-        off=$(( off + chunk ))
-        i=$(( i + 1 ))
-        cur=$off
-        if [ "$cur" -gt "$total" ]; then cur=$total; fi
-        if [ -z "$q" ]; then _clip_bar "$cur" "$total"; fi
-    done
-}
-
-_clip_send_file() {
-    local f=$1 q=$2 total rc=0 b64="" chunk=65535 off=0 i=0 cur
-    total=$(wc -c <"$f" | tr -d ' ')
-
-    if [[ "$OSTYPE" == "darwin"* ]]; then
-        _clip_stream "$f" "$total" "$q" | pbcopy; rc=$?
-    elif [ -n "$SSH_CONNECTION" ] || [ -n "$SSH_CLIENT" ] || [ -n "$SSH_TTY" ]; then
-        while [ "$off" -lt "$total" ]; do
-            b64+=$(dd if="$f" bs=$chunk skip=$i count=1 2>/dev/null | base64 | tr -d '\n')
-            off=$(( off + chunk ))
-            i=$(( i + 1 ))
-            cur=$off
-            if [ "$cur" -gt "$total" ]; then cur=$total; fi
-            if [ -z "$q" ]; then _clip_bar "$cur" "$total"; fi
-        done
-        if [ -n "$TMUX" ]; then
-            printf '\033Ptmux;\033\033]52;c;%s\a\033\\' "$b64" > /dev/tty
-        else
-            printf '\033]52;c;%s\a' "$b64" > /dev/tty
-        fi
-        rc=0
-    elif command -v xclip &> /dev/null; then
-        _clip_stream "$f" "$total" "$q" | xclip -selection clipboard; rc=$?
-    elif command -v xsel &> /dev/null; then
-        _clip_stream "$f" "$total" "$q" | xsel --clipboard --input; rc=$?
-    elif command -v wl-copy &> /dev/null; then
-        _clip_stream "$f" "$total" "$q" | wl-copy; rc=$?
-    else
-        if [ -z "$q" ]; then _clip_progress_clear; fi
-        echo "Error: No clipboard utility found" >&2
-        return 1
-    fi
-
-    if [ -z "$q" ]; then _clip_progress_clear; fi
-    return $rc
-}
-
-clip() {
-    if [[ "$1" == -h || "$1" == --help ]]; then
-        _usage "clip" "Copy to the clipboard silently (with a progress indicator on a terminal)." \
-          "clip <file> | clip <command> [args...] | <cmd> | clip" \
-          "clip notes.txt         # a file's contents" \
-          "clip git status        # a command's output" \
-          "cat log.txt | clip     # piped input"
-        return 0
-    fi
-    local tmp line n=0 interrupted=0 last=$SECONDS rc=0 size pid i=0
-
-    if [ $# -eq 0 ]; then
-        if [ -t 0 ]; then
-            _usage "clip" "Copy to the clipboard." \
-              "clip <file> | clip <command> [args...] | <cmd> | clip"
-            return 1
-        fi
-        tmp=$(mktemp) || return 1
-        exec 3>>"$tmp"
-        trap 'interrupted=1' INT
-
-        while [ "$interrupted" -eq 0 ] && { IFS= read -r line || [ -n "$line" ]; }; do
-            printf '%s\n' "$line" >&3
-            n=$((n + 1))
-            if [ "$n" -eq 1 ] || [ $((n % 20)) -eq 0 ]; then
-                _clip_spinner "$n" "Streaming… $n lines, $(( $(wc -c <"$tmp") / 1024 )) KB"
-            fi
-            if [ $((SECONDS - last)) -ge 2 ]; then
-                _clip_send_file "$tmp" quiet
-                last=$SECONDS
-            fi
-        done
-
-        trap - INT
-        exec 3>&-
-        _clip_progress_clear
-
-        _clip_send_file "$tmp"
-        rc=$?
-        size=$(wc -c <"$tmp" | tr -d ' ')
-        rm -f "$tmp"
-        if [ "$rc" -ne 0 ]; then
-            echo "Error: Failed to copy piped input" >&2
-        elif [ "$interrupted" -eq 1 ]; then
-            echo "✓ Interrupted. Copied $n lines so far ($(( size / 1024 )) KB)" >&2
-            return 130
-        else
-            echo "✓ Copied piped input to clipboard ($n lines, $(( size / 1024 )) KB)" >&2
-        fi
-        return $rc
-    fi
-
-    local is_file=0
-    if [ $# -eq 1 ] && [ -f "$1" ] && [ -r "$1" ]; then
-        is_file=1
-    elif [ $# -gt 1 ] && [ -e "$1" ]; then
-        echo "Error: '$1' exists as a file, but you passed extra arguments ($*)." >&2
-        echo "If the filename has spaces, quote it: clip \"$*\"" >&2
-        return 1
-    fi
-
-    if [ "$is_file" -eq 1 ]; then
-        _clip_send_file "$1"
-        rc=$?
-        if [ "$rc" -ne 0 ]; then
-            echo "Error: Failed to copy '$1'" >&2
-            return 1
-        fi
-        echo "✓ Copied contents of '$1' to clipboard"
-        return 0
-    fi
-
-    tmp=$(mktemp) || return 1
-    case $- in *m*) had_monitor=1; set +m ;; esac
-    had_monitor=${had_monitor:-0}
-
-    trap 'interrupted=1' INT
-    { "$@" >"$tmp" 2>&1 & } 2>/dev/null
-    pid=$!
-
-    while kill -0 "$pid" 2>/dev/null; do
-        if [ "$interrupted" -eq 1 ]; then
-            kill "$pid" 2>/dev/null
-            break
-        fi
-        _clip_spinner "$i" "Running '$*'… $(( $(wc -c <"$tmp") / 1024 )) KB captured"
-        i=$((i + 1))
-        if [ $((SECONDS - last)) -ge 2 ]; then
-            _clip_send_file "$tmp" quiet
-            last=$SECONDS
-        fi
-        sleep 0.1
-    done
-
-    wait "$pid" 2>/dev/null
-    rc=$?
-    trap - INT
-    if [ "$had_monitor" -eq 1 ]; then set -m; fi
-    _clip_progress_clear
-
-    if [ "$interrupted" -eq 1 ]; then
-        _clip_send_file "$tmp"
-        rm -f "$tmp"
-        echo "✓ Interrupted. Copied output so far to clipboard" >&2
-        return 130
-    fi
-
-    if [ "$rc" -ne 0 ]; then
-        echo "Error: Command failed" >&2
-        cat "$tmp" >&2
-        rm -f "$tmp"
-        return 1
-    fi
-
-    _clip_send_file "$tmp"
-    rc=$?
-    rm -f "$tmp"
-    if [ "$rc" -eq 0 ]; then
-        echo "✓ Copied output of '$*' to clipboard"
-    fi
-    return $rc
-}
-
-clip_show() {
-    if [[ "$1" == -h || "$1" == --help ]]; then
-        _usage "clip_show" "Like clip, but also prints the content to the terminal." \
-          "clip_show <file> | clip_show <command> [args...] | <cmd> | clip_show" \
-          "clip_show notes.txt        # show and copy a file" \
-          "clip_show ls -la           # show and copy a command's output" \
-          "cat log.txt | clip_show    # show and copy piped input"
-        return 0
-    fi
-    local tmp line n=0 interrupted=0 last=$SECONDS rc=0 size rcf
-
-    if [ $# -eq 0 ]; then
-        if [ -t 0 ]; then
-            _usage "clip_show" "Show and copy to the clipboard." \
-              "clip_show <file> | clip_show <command> [args...] | <cmd> | clip_show"
-            return 1
-        fi
-        tmp=$(mktemp) || return 1
-        exec 3>>"$tmp"
-        trap 'interrupted=1' INT
-
-        while [ "$interrupted" -eq 0 ] && { IFS= read -r line || [ -n "$line" ]; }; do
-            printf '%s\n' "$line"
-            printf '%s\n' "$line" >&3
-            n=$((n + 1))
-            if [ $((SECONDS - last)) -ge 2 ]; then
-                _clip_send_file "$tmp" quiet
-                last=$SECONDS
-            fi
-        done
-
-        trap - INT
-        exec 3>&-
-
-        _clip_send_file "$tmp" quiet
-        rc=$?
-        size=$(wc -c <"$tmp" | tr -d ' ')
-        rm -f "$tmp"
-        if [ "$rc" -ne 0 ]; then
-            echo "Error: Failed to copy piped input" >&2
-        elif [ "$interrupted" -eq 1 ]; then
-            echo "✓ Interrupted. Copied $n lines so far ($(( size / 1024 )) KB)" >&2
-            return 130
-        else
-            echo "✓ Copied piped input to clipboard ($n lines, $(( size / 1024 )) KB)" >&2
-        fi
-        return $rc
-    fi
-
-    if [ $# -eq 1 ] && [ -f "$1" ] && [ -r "$1" ]; then
-        cat "$1"
-        if ! _clip_send_file "$1" quiet; then
-            echo "Error: Failed to copy '$1'" >&2
-            return 1
-        fi
-        echo "✓ Copied contents of '$1' to clipboard" >&2
-        return 0
-    elif [ $# -gt 1 ] && [ -e "$1" ]; then
-        echo "Error: '$1' exists as a file, but you passed extra arguments ($*)." >&2
-        echo "If the filename has spaces, quote it: clip_show \"$*\"" >&2
-        return 1
-    fi
-
-    rcf=$(mktemp) || return 1
-    { "$@" 2>&1; echo $? >"$rcf"; } | clip_show
-    rc=$(cat "$rcf" 2>/dev/null)
-    rm -f "$rcf"
-    if [ -z "$rc" ]; then rc=130; fi
-    if [ "$rc" -ne 0 ] && [ "$rc" -ne 130 ]; then
-        echo "⚠ Command exited with status $rc (output was still copied)" >&2
-    fi
-    return "$rc"
-}
-
-# ==============================================================================
-# PORTS & PROCESSES
-# ==============================================================================
-
-kill_port() {
-    if (( $# == 0 )) || [[ "$1" == -h || "$1" == --help ]]; then
-        _usage "kill_port" "Kill whatever listens on the given TCP ports (uses sudo)." \
-          "kill_port <port> [port2 ...]" \
-          "kill_port 3000                # one port" \
-          "kill_port 3000 8080 5050      # several ports at once"
-        return 1
-    fi
-
-    local port
-    for port in "$@"; do
-        local info
-        info=$(sudo ss -lptn "sport = :$port" 2>/dev/null)
-        if [ -z "$(echo "$info" | tail -n +2)" ]; then
-            echo "No process found listening on port $port"
-            continue
-        fi
-        echo "$info"
-        sudo fuser -k "$port"/tcp 2>/dev/null
-        sleep 0.5
-        if sudo ss -lptn "sport = :$port" 2>/dev/null | grep -q LISTEN; then
-            echo "⚠ Port $port may still be in use"
-        else
-            echo "✓ Port $port is now free"
-        fi
-    done
-}
-
-kill9() {
-  if [[ -z "$1" || "$1" == -h || "$1" == --help ]]; then
-    _usage "kill9" "Force-kill (SIGKILL) whatever is listening on that TCP port." \
-      "kill9 <port>" \
-      "kill9 8080"
-    return 1
-  fi
-  sudo fuser -k "$1"/tcp
-}
-
-check_port() {
-    if [[ $# -eq 0 ]]; then
-        echo "Listening ports (TCP/UDP):"
-        sudo ss -tulnpH 2>/dev/null | awk '{printf "%-6s %-28s %s\n", $1, $5, $7}' | sort -u
-        return 0
-    fi
-
-    local port out any_closed=0
-
-    for port in "$@"; do
-        out=$(sudo ss -tulnpH 2>/dev/null | awk -v p=":$port" '$5 ~ p"$"')
-
-        if [[ -n "$out" ]]; then
-            echo "Port $port is OPEN"
-            echo "$out"
-        else
-            echo "Port $port is CLOSED"
-            any_closed=1
-        fi
-        echo "---"
-    done
-
-    return $any_closed
-}
-alias cport='check_port'
-
-scan_port() {
-  if [[ "$1" == -h || "$1" == --help ]]; then
-    _usage "scan_port" "Show which ports are BUSY (with process) and which are FREE. No args = 1-10000." \
-      "scan_port [port | START-END] ..." \
-      "scan_port                  # ports 1-10000" \
-      "scan_port 3000 8080 5432   # specific ports" \
-      "scan_port 3000-3010        # a range" \
-      "scan_port 80 443 8000-8100 # mix of both"
-    return 0
-  fi
-  local ports="" s busy
-  [ $# -eq 0 ] && set -- 1-10000
-
-  for s in "$@"; do
-    case "$s" in
-      *[!0-9-]*|""|-*|*-)
-        echo "scan_port: invalid port or range '$s'" >&2; return 1 ;;
-      *-*) ports+=$'\n'"$(seq "${s%-*}" "${s#*-}")" ;;
-      *)   ports+=$'\n'"$s" ;;
-    esac
-  done
-  ports=$(printf '%s\n' "$ports" | sed '/^$/d' | sort -nu)
-
-  busy=$(sudo ss -Hltunp 2>/dev/null | awk '{
-      n = split($5, a, ":"); port = a[n]; proc = "-"
-      if (match($0, /users:\(\("[^"]*"/)) proc = substr($0, RSTART+9, RLENGTH-10)
-      print port, $1, proc }' | sort -n -u)
-
-  printf '%s\n' "$ports" | awk -v busy="$busy" '
-    BEGIN {
-      R = "\033[1;31m"; G = "\033[1;32m"; C = "\033[1;36m"; D = "\033[2m"; Z = "\033[0m"
-      n = split(busy, L, "\n")
-      for (i = 1; i <= n; i++) {
-        split(L[i], f, " "); if (f[1] == "") continue
-        if (f[1] in proto) { if (index(proto[f[1]], f[2]) == 0) proto[f[1]] = proto[f[1]] "," f[2] }
-        else { proto[f[1]] = f[2]; proc[f[1]] = f[3] }
-      }
-    }
-    function flush() {
-      if (start == "") return
-      free = free (free == "" ? "" : ", ") (start == prev ? start : start "-" prev)
-      start = ""
-    }
-    {
-      p = $1; total++
-      if (p in proto) {
-        flush(); nb++
-        brow = brow sprintf("  %s%-8s%s %-10s %s\n", R, p, Z, proto[p], proc[p])
-      } else {
-        nf++
-        if (start != "" && p == prev + 1) { prev = p }
-        else { flush(); start = p; prev = p }
-      }
-    }
-    END {
-      flush()
-      printf "\n%sScanned %d port(s): %s%d busy%s, %s%d free%s\n", C, total, R, nb, C, G, nf, Z
-      if (nb) {
-        printf "\n%sBUSY%s\n", R, Z
-        printf "  %s%-8s %-10s %s%s\n", D, "PORT", "PROTO", "PROCESS", Z
-        printf "%s", brow
-      }
-      if (nf) {
-        printf "\n%sFREE%s\n  %s\n", G, Z, free
-      }
-      print ""
-    }'
-}
-
-ssh_port_forward() {
-  local mapping="$1"
-  local target="$2"
-
-  if [[ -z "$mapping" || -z "$target" || "$mapping" == -h || "$mapping" == --help ]]; then
-    _usage "ssh_port_forward" "Forward a local port to a port on the remote host (foreground, Ctrl+C stops)." \
-      "ssh_port_forward <local_port:remote_port> <user@host>" \
-      "ssh_port_forward 8080:8080 m@5.161.157.120" \
-      "ssh_port_forward 5433:5432 root@db.example.com  # local 5433 -> remote postgres"
-    return 1
-  fi
-
-  local local_port="${mapping%%:*}"
-  local remote_port="${mapping##*:}"
-
-  echo "forwarding localhost:$local_port → $target:$remote_port"
-  ssh -L "${local_port}:localhost:${remote_port}" "$target" -N
-}
-
-smart_kill() {
-  if [[ -z "$1" || "$1" == -h || "$1" == --help ]]; then
-    _usage "smart_kill" "Stop a process and its children by name, or whatever listens on :port." \
-      "smart_kill [-f] <name|:port>" \
-      "smart_kill php          # SIGTERM, then SIGKILL stragglers" \
-      "smart_kill -f node      # SIGKILL right away" \
-      "smart_kill :5050        # only whatever is on port 5050" \
-      "smart_kill -f :5050     # force-kill the port holder"
-    return 1
-  fi
-  local force=0 target= line pid pt out
-  while [[ $# -gt 0 ]]; do
-    case $1 in -f|-9|--force) force=1 ;; *) target=$1 ;; esac
-    shift
-  done
-  if [[ -z $target ]]; then
-    echo "usage: smart_kill [-f] <name|:port>"
-    return 1
-  fi
-
-  local -a roots=() pids=() ports=()
-
-  if [[ $target == :* || $target =~ ^[0-9]+$ ]]; then
-    while IFS= read -r line; do [[ -n $line ]] && roots+=("$line"); done \
-      < <(lsof -t -nP -iTCP:"${target#:}" -sTCP:LISTEN 2>/dev/null)
+function! s:ToggleListcharsFull()
+  if &list
+    set nolist
   else
-    while IFS= read -r line; do [[ -n $line ]] && roots+=("$line"); done \
-      < <({ pgrep -x "$target"; pgrep -f "^(\S*/)?$target(\s|\$)"; } 2>/dev/null)
-  fi
+    set listchars=tab:»\ ,trail:·,nbsp:␣,eol:¬
+    set list
+  endif
+endfunction
+nnoremap <silent> <leader>iL :call <SID>ToggleListcharsFull()<CR>
 
-  _sk_tree() {
-    local p c
-    for p in "$@"; do
-      echo "$p"
-      while IFS= read -r c; do [[ -n $c ]] && _sk_tree "$c"; done < <(pgrep -P "$p" 2>/dev/null)
-    done
-  }
-  if ((${#roots[@]})); then
-    while IFS= read -r line; do
-      [[ -n $line && $line != "$$" ]] && pids+=("$line")
-    done < <(_sk_tree "${roots[@]}" | sort -un)
-  fi
-  unset -f _sk_tree
+nnoremap <silent> <leader>il :set list!<CR>
 
-  if ((${#pids[@]} == 0)); then
-    echo "smart_kill: nothing found for '$target'"
-    return 0
-  fi
+nnoremap <silent> <leader>uhm :messages<CR>
 
-  printf '%-8s %-16s %s\n' PID NAME PORTS
-  for pid in "${pids[@]}"; do
-    out=$(lsof -a -p "$pid" -nP -iTCP -sTCP:LISTEN -Fn 2>/dev/null | sed -n 's/^n.*:\([0-9]*\)$/\1/p' | sort -u | tr '\n' ' ')
-    for pt in $out; do ports+=("$pt"); done
-    printf '%-8s %-16s %s\n' "$pid" "$(ps -o comm= -p "$pid")" "${out:--}"
-  done
+function! s:CheckKey()
+  let l:key = input("Check key: ")
+  if l:key ==# '' | return | endif
+  execute 'verbose nmap ' . l:key
+  execute 'verbose vmap ' . l:key
+  execute 'verbose omap ' . l:key
+endfunction
+nnoremap <leader>fK :call <SID>CheckKey()<CR>
 
-  if ((force)); then
-    kill -KILL "${pids[@]}" 2>/dev/null
+
+" ── Performance ───────────────────────────────────────────────
+" (lazyredraw removed: it causes stale redraws with popups/statuslines)
+" Alt (<A-x>/<M-x>) mappings arrive as <Esc>x in most terminals; a short
+" ttimeoutlen makes them reliable and makes <Esc> feel instant.
+set ttimeout
+set ttimeoutlen=50
+set updatetime=300
+set timeoutlen=500
+set history=1000
+set scrolloff=8
+set sidescrolloff=8
+set wildmenu
+set wildmode=list:longest
+" `syntax enable` (not `syntax on`): `on` can reset the colorscheme
+" highlights that were applied above.
+syntax enable
+filetype plugin indent on
+
+
+" ══════════════════════════════════════════════════════════════
+"  File Browser  (mirrors telescope-file-browser)
+" ══════════════════════════════════════════════════════════════
+
+let g:netrw_liststyle = 0
+let g:netrw_localcopycmd       = 'cp'
+let g:netrw_localcopycmdopt    = ''
+let g:netrw_localcopydircmd    = 'cp'
+let g:netrw_localcopydircmdopt = '-r'
+
+let g:netrw_banner    = 1
+let g:netrw_winsize   = 30
+let g:netrw_hide      = 0
+let g:netrw_preview   = 1
+augroup NetrwMaps
+  autocmd!
+  autocmd FileType netrw nnoremap <buffer> <A-q> :bdelete<CR>
+  autocmd FileType netrw nnoremap <buffer> <C-v> :vnew<CR>
+  autocmd FileType netrw nnoremap <buffer> <C-s> :new<CR>
+augroup END
+
+" ── VimExplorer (installed via vim-plug: Ashik80/VimExplorer) ─
+" <leader>v opens VimExplorer. If the plugin isn't loaded yet
+" (run :PlugInstall), it tells you instead of erroring.
+" If the plugin's README names a different command, change VimExplorer below.
+function! s:OpenVimExplorer()
+  if exists(':VimExplorer')
+    VimExplorer
   else
-    kill -TERM "${pids[@]}" 2>/dev/null
-    sleep 1
-    local -a alive=()
-    for pid in "${pids[@]}"; do kill -0 "$pid" 2>/dev/null && alive+=("$pid"); done
-    if ((${#alive[@]})); then
-      echo "force-killing stragglers: ${alive[*]}"
-      kill -KILL "${alive[@]}" 2>/dev/null
-    fi
-  fi
-  sleep 0.3
+    echohl WarningMsg
+    echo '[vimexplorer] not installed — run :PlugInstall'
+    echohl None
+  endif
+endfunction
 
-  local rc=0 holders
-  if ((${#ports[@]})); then
-    for pt in $(printf '%s\n' "${ports[@]}" | sort -un); do
-      holders=$(lsof -t -nP -iTCP:"$pt" -sTCP:LISTEN 2>/dev/null | tr '\n' ' ')
-      if [[ -n $holders ]]; then
-        echo "port $pt still held by: $holders -> force-killing"
-        kill -KILL $holders 2>/dev/null
-        sleep 0.3
-      fi
-      if lsof -t -nP -iTCP:"$pt" -sTCP:LISTEN >/dev/null 2>&1; then
-        echo "port $pt STILL in use (try sudo)"; rc=1
+nnoremap <silent> <leader>v :call <SID>OpenVimExplorer()<CR>
+
+" Open lf picker (Ctrl+f in normal mode)
+nnoremap <silent> <C-f> :LfPicker<CR>
+
+" ── Netrw: p previews the file under the cursor ───────────────
+" Replaces netrw's built-in `p`. Resolves the full path of the
+" entry on the current line and shows it in a popup on the right.
+" Press p on a directory to get a message (directories aren't previewed).
+function! s:NetrwEntryUnderCursor()
+  " Ask netrw itself first (handles thin/long/wide/tree listings)
+  let l:word = ''
+  try
+    let l:word = netrw#Call('NetrwGetWord')
+  catch
+    let l:word = ''
+  endtry
+
+  " Fallback: first whitespace-delimited token on the line
+  if empty(l:word)
+    let l:word = matchstr(getline('.'), '^\S\+')
+  endif
+  if empty(l:word) || l:word ==# '../' || l:word ==# './'
+    return ''
+  endif
+
+  if l:word =~# '^/'
+    let l:path = l:word
+  else
+    let l:dir  = get(b:, 'netrw_curdir', getcwd())
+    let l:path = l:dir . '/' . l:word
+  endif
+
+  " Drop trailing marker characters netrw may leave on names (e.g. '@' symlink, '*' exec)
+  if !filereadable(l:path) && !isdirectory(l:path)
+    let l:path = substitute(l:path, '[@*=|]$', '', '')
+  endif
+  return simplify(l:path)
+endfunction
+
+" Popup-based preview: nothing about the window layout changes, so the
+" netrw cursor can't jump. `p` toggles it; while it's open it follows
+" the cursor as you move between files. Leaving netrw closes it.
+let s:np_popup = 0
+
+function! s:NetrwPopupClose()
+  if s:np_popup
+    silent! call popup_close(s:np_popup)
+    let s:np_popup = 0
+  endif
+  augroup NetrwPopupLive
+    autocmd!
+  augroup END
+endfunction
+
+function! s:NetrwPopupShow(path)
+  if !filereadable(a:path) || isdirectory(a:path)
+    return
+  endif
+  if getfsize(a:path) > 2*1024*1024
+    echo '[netrw] file too large to preview'
+    return
+  endif
+  silent! call popup_close(s:np_popup)
+
+  let l:width  = get(g:, 'netrw_preview_width', float2nr(&columns * get(g:, 'netrw_preview_ratio', 0.6)))
+  let l:width  = min([l:width, &columns - 4])
+  let l:height = &lines - 6
+  let l:buf    = bufadd(a:path)
+  silent call bufload(l:buf)
+
+  let s:np_popup = popup_create(l:buf, {
+        \ 'pos':       'topleft',
+        \ 'line':      2,
+        \ 'col':       &columns - l:width - 1,
+        \ 'minwidth':  l:width,
+        \ 'maxwidth':  l:width,
+        \ 'minheight': l:height,
+        \ 'maxheight': l:height,
+        \ 'border':    [],
+        \ 'padding':   [0, 1, 0, 1],
+        \ 'highlight':       'Normal',
+        \ 'borderhighlight': ['Comment'],
+        \ 'title':     ' ' . fnamemodify(a:path, ':t') . ' ',
+        \ 'scrollbar': 0,
+        \ 'borderchars': ['─', '│', '─', '│', '┌', '┐', '┘', '└'],
+        \ 'wrap':      0,
+        \ })
+  " Syntax highlighting inside the popup
+  silent! call win_execute(s:np_popup, 'filetype detect | syntax enable')
+endfunction
+
+function! s:NetrwPopupFollow()
+  if !s:np_popup
+    return
+  endif
+  let l:path = s:NetrwEntryUnderCursor()
+  if !empty(l:path) && filereadable(l:path) && !isdirectory(l:path)
+    call s:NetrwPopupShow(l:path)
+  endif
+endfunction
+
+function! s:NetrwPreview()
+  if !has('popupwin')
+    echo '[netrw] this Vim has no popup support'
+    return
+  endif
+  " p again = close
+  if s:np_popup
+    call s:NetrwPopupClose()
+    return
+  endif
+  let l:path = s:NetrwEntryUnderCursor()
+  if empty(l:path)
+    echo '[netrw] nothing to preview here'
+    return
+  endif
+  if isdirectory(l:path)
+    echo '[netrw] directory — nothing to preview'
+    return
+  endif
+  if !filereadable(l:path)
+    echohl WarningMsg | echo '[netrw] cannot read: ' . l:path | echohl None
+    return
+  endif
+  call s:NetrwPopupShow(l:path)
+  augroup NetrwPopupLive
+    autocmd!
+    autocmd CursorMoved <buffer> call s:NetrwPopupFollow()
+    autocmd BufLeave,WinLeave <buffer> call s:NetrwPopupClose()
+  augroup END
+endfunction
+
+" Netrw installs its own buffer-local `p` mapping *after* FileType fires,
+" which silently overrides ours. So we (re)apply the mapping a tick later,
+" on both FileType and BufEnter (netrw rebuilds its maps on refresh too).
+" The buffer number is captured when the autocmd fires (via a partial) and
+" passed to the timer callback, so the check below really tests the buffer
+" that triggered it. (The old lambda evaluated bufnr('%') at timer time,
+" which made the check meaningless.)
+function! s:MapNetrwPreview(buf, ...)
+  if bufnr('%') == a:buf && &filetype ==# 'netrw'
+    nnoremap <buffer> <silent> <nowait> p :call <SID>NetrwPreview()<CR>
+  endif
+endfunction
+
+augroup NetrwPreviewMap
+  autocmd!
+  autocmd FileType netrw call timer_start(0, function('s:MapNetrwPreview', [bufnr('%')]))
+  autocmd BufEnter * if &filetype ==# 'netrw'
+        \ | call timer_start(0, function('s:MapNetrwPreview', [bufnr('%')]))
+        \ | endif
+augroup END
+
+
+" ── Copy Path Helpers ─────────────────────────────────────────
+" Falls back to the unnamed register when Vim has no +clipboard.
+function! s:CopyPath(mod, label)
+  let l:val = expand(a:mod)
+  call setreg(has('clipboard') ? '+' : '"', l:val)
+  echo 'Copied ' . a:label . ': ' . l:val
+endfunction
+
+" <leader>yy: relative path on the first line, blank line, then the whole file
+function! s:CopyPathAndContent()
+  let l:path = expand('%:.')
+  if l:path ==# ''
+    echohl WarningMsg | echo '[yank] buffer has no file name' | echohl None
+    return
+  endif
+  let l:lines = [l:path, ''] + getline(1, '$')
+  call setreg(has('clipboard') ? '+' : '"', join(l:lines, "\n") . "\n", 'l')
+  echo printf('Copied %s + %d lines', l:path, line('$'))
+endfunction
+
+nnoremap <silent> <leader>yy :call <SID>CopyPathAndContent()<CR>
+nnoremap <silent> <leader>yn :call <SID>CopyPath('%:t', 'name')<CR>
+nnoremap <silent> <leader>yp :call <SID>CopyPath('%:p', 'absolute')<CR>
+
+
+" ── Diff Split Picker ─────────────────────────────────────────
+" Fixes: the old FileType autocmd was registered after :Explore had
+" already fired FileType (so <CR>/q were never mapped), and
+" filereadable() got a bare filename relative to cwd instead of the
+" netrw directory.
+let s:diff_origin = -1
+
+function! s:MapDiffPicker(buf, ...)
+  if bufnr('%') == a:buf && &filetype ==# 'netrw'
+    nnoremap <buffer> <silent> <nowait> <CR> :call <SID>NetrwDiffOpen()<CR>
+    nnoremap <buffer> <silent> <nowait> q    :call <SID>DiffPickerClose()<CR>
+  endif
+endfunction
+
+function! s:DiffPickerClose()
+  let l:nb = bufnr('%')
+  silent! nunmap <buffer> <CR>
+  silent! nunmap <buffer> q
+  if s:diff_origin > 0 && bufexists(s:diff_origin)
+    execute 'buffer ' . s:diff_origin
+  endif
+  silent! execute 'bdelete ' . l:nb
+endfunction
+
+function! OpenDiffPicker()
+  let s:diff_origin = bufnr('%')
+  execute 'Explore ' . fnameescape(expand('%:p:h'))
+  let l:nb = bufnr('%')
+  call s:MapDiffPicker(l:nb)
+  call timer_start(0, function('s:MapDiffPicker', [l:nb]))   " netrw re-applies its maps
+endfunction
+
+function! s:NetrwDiffOpen()
+  let l:target = s:NetrwEntryUnderCursor()
+  if empty(l:target) | return | endif
+  if isdirectory(l:target)
+    execute 'edit ' . fnameescape(l:target)
+    call timer_start(0, function('s:MapDiffPicker', [bufnr('%')]))
+    return
+  endif
+  if filereadable(l:target)
+    call s:DiffPickerClose()
+    execute 'vert diffsplit ' . fnameescape(l:target)
+  endif
+endfunction
+
+nnoremap <leader>dt :call OpenDiffPicker()<CR>
+
+
+" ── Undotree ──────────────────────────────────────────────────
+nnoremap <leader>ut :UndotreeToggle<CR>
+let g:undotree_WindowLayout       = 2
+let g:undotree_ShortIndicators    = 1
+let g:undotree_SetFocusWhenToggle = 1
+let g:undotree_SplitWidth         = 30
+
+
+" ── Auto-pairs ────────────────────────────────────────────────
+let g:AutoPairsShortcutToggle   = ''
+let g:AutoPairsShortcutFastWrap = '<M-e>'
+
+
+" ── Matchup (vim-matchup) ─────────────────────────────────────
+" Extends % to jump between keyword pairs (if/end, do/end, <div>/</div>)
+" and highlights the matching pair. Works with the default % mapping.
+let g:matchup_matchparen_offscreen = {}
+
+
+" ── Markdown Preview (pure Vim, no external tools) ────────────
+" <leader>um toggles "preview mode" for the current markdown buffer:
+"   - hides the markup (#, **, *, `, fences, [text](url)), bullets -> •
+"   - word-wraps, hides line numbers, makes the buffer read-only
+" Press <leader>um again to go back to editing. One buffer, one window,
+" no splits, no browser, nothing to install. Live: edits show instantly.
+
+function! s:MdHighlights()
+  hi mdpvBold     gui=bold      cterm=bold
+  hi mdpvItalic   gui=italic    cterm=italic
+  hi mdpvCode     guifg=#e5c07b ctermfg=180
+  hi mdpvFence    guifg=#e5c07b ctermfg=180
+  hi mdpvLinkText guifg=#61afef ctermfg=75 gui=underline cterm=underline
+  hi link mdpvMark Conceal
+endfunction
+
+function! s:MdSyntax()
+  " Order matters: later rules win, so bold is defined after italic.
+  syntax region mdpvItalic matchgroup=mdpvMark start=/\*\ze[^* \t]/ end=/[^* \t]\zs\*/ oneline concealends
+  syntax region mdpvBold   matchgroup=mdpvMark start=/\*\*\ze\S/   end=/\S\zs\*\*/   oneline concealends
+  syntax region mdpvCode   matchgroup=mdpvMark start=/`/ end=/`/ oneline concealends
+
+  " Fenced code blocks: hide the ``` lines, colour the body
+  syntax region mdpvFence matchgroup=mdpvMark start=/^\s*```.*$/ end=/^\s*```\s*$/ concealends
+
+  " [text](url): show only the underlined text
+  syntax region mdpvLinkText matchgroup=mdpvMark start=/\[/ end=/\]\ze(/ oneline concealends
+  syntax match  mdpvLinkUrl  /\]\@<=([^)]*)/ conceal
+
+  " Heading markers and bullets
+  syntax match mdpvHeadMark /^#\+\s\+/ conceal containedin=markdownH1,markdownH2,markdownH3,markdownH4,markdownH5,markdownH6
+  syntax match mdpvBullet   /^\s*\zs[-*+]\ze\s\+\S/ conceal cchar=• containedin=markdownListMarker
+endfunction
+
+function! s:MdPreviewOn()
+  let w:md_saved = {
+        \ 'cole': &l:conceallevel, 'cocu': &l:concealcursor,
+        \ 'wrap': &l:wrap,         'lbr':  &l:linebreak,
+        \ 'nu':   &l:number,       'rnu':  &l:relativenumber,
+        \ 'sc':   &l:signcolumn }
+  let b:md_saved_ma = &l:modifiable
+  setlocal conceallevel=2 concealcursor=nvic
+  setlocal wrap linebreak nonumber norelativenumber signcolumn=no
+  setlocal nomodifiable
+  let b:md_preview = 1
+  echo '[md] preview ON  (<leader>um to edit)'
+endfunction
+
+function! s:MdPreviewOff()
+  if exists('w:md_saved')
+    let &l:conceallevel    = w:md_saved.cole
+    let &l:concealcursor   = w:md_saved.cocu
+    let &l:wrap            = w:md_saved.wrap
+    let &l:linebreak       = w:md_saved.lbr
+    let &l:number          = w:md_saved.nu
+    let &l:relativenumber  = w:md_saved.rnu
+    let &l:signcolumn      = w:md_saved.sc
+    unlet w:md_saved
+  else
+    setlocal conceallevel=0
+  endif
+  let &l:modifiable = get(b:, 'md_saved_ma', 1)
+  let b:md_preview = 0
+  echo '[md] preview OFF'
+endfunction
+
+function! s:MdPreviewToggle()
+  if &filetype !=# 'markdown'
+    echo '[md] not a markdown buffer'
+    return
+  endif
+  if get(b:, 'md_preview', 0)
+    call s:MdPreviewOff()
+  else
+    call s:MdPreviewOn()
+  endif
+endfunction
+
+call s:MdHighlights()
+augroup MarkdownPreview
+  autocmd!
+  autocmd ColorScheme * call s:MdHighlights()
+  autocmd Syntax markdown call s:MdSyntax()
+  autocmd FileType markdown nnoremap <buffer> <silent> <leader>um :call <SID>MdPreviewToggle()<CR>
+augroup END
+
+" ══════════════════════════════════════════════════════════════
+"  Structural jumps  (port of lua/config/jumps.lua)
+"    [f ]f  function start / end
+"    [c ]c  class start / end   (native diff-hunk jump in diff windows)
+"    [i ]i  conditional start / end
+"    [b ]b  block start / end
+"    [l ]l  loop start / end
+" Works in normal and visual mode. Vim has no treesitter, so this
+" uses heuristics: start-line patterns, then the end is found via
+" brace matching, `end`/`fi`/`done` keywords, or indentation.
+" NOTE: this overrides Vim's built-in [c / ]c (diff hunk jumps) except in
+" diff windows, and it also replaces vim-unimpaired's [b ]b (buffer) and
+" [l ]l (location) maps, since this file is read after the plugins load.
+" ══════════════════════════════════════════════════════════════
+
+" Filetypes whose blocks are closed by keywords (end, fi, endif, ...)
+let s:end_fts = ['ruby', 'eruby', 'lua', 'sh', 'bash', 'zsh', 'vim',
+      \ 'elixir', 'julia', 'crystal', 'matlab', 'fortran']
+
+let s:skip = 'synIDattr(synID(line("."), col("."), 0), "name") =~? "string\\|comment"'
+
+let s:ctl = '\v^\s*%(\}\s*)?%(if|else|elseif|for|foreach|while|switch|catch|do|try|synchronized|with|until|unless|using|lock|finally|return|case)>'
+
+let s:fn_kw = '\v^\s*%(%(export|default|async|pub|public|private|protected|static|final|override|abstract|local|unsafe|extern|inline|const)%(\([^)]*\))?\s+)*%(function!?|def|defp|fn|func|fun|sub|proc)>'
+
+let s:pat = {
+      \ 'class': ['\v^\s*%(%(export|default|abstract|public|private|protected|final|static|pub|sealed|data|open|case|partial)%(\([^)]*\))?\s+)*%(class|struct|impl|interface|object|trait|module|enum|namespace)>'],
+      \ 'conditional': ['\v^\s*%(\}\s*)?%(if|elif|elsif|elseif|else|unless|case|switch|match)>'],
+      \ 'loop': ['\v^\s*%(for|foreach|while|until|do|loop|repeat)>',
+      \          '\v\.%(each|map|times|each_with_index|each_with_object|select|reject|forEach)>.*\s%(do|\{)\s*%(\|[^|]*\|)?\s*$',
+      \          '\v<do>\s*%(\|[^|]*\|)?\s*$'],
+      \ }
+
+" ── start detection ───────────────────────────────────────────
+function! s:IsComment(t) abort
+  return a:t =~# '\v^\s*%(//|/\*|\*|#|--|")'
+endfunction
+
+function! s:IsFunction(l) abort
+  let t = getline(a:l)
+  if t =~# s:fn_kw | return 1 | endif
+  if t =~# '\v<function>\s*\*?\s*\w*\s*\(' | return 1 | endif
+  if t =~# s:ctl | return 0 | endif
+  if t =~# '\v\=\>\s*\{\s*$' | return 1 | endif
+  if t =~# '\v\)\s*%(const|noexcept|override|final|mut|throws\s[^{]*|-\>\s*[^{]*|:\s*[A-Za-z_][^{]*)?\s*\{\s*$'
+    return 1
+  endif
+  " Allman style: `)` at end of line, `{` on the next line
+  let n = nextnonblank(a:l + 1)
+  if n > 0 && n <= a:l + 2 && t =~# '\v^[^#]*\)\s*$' && getline(n) =~# '^\s*{'
+    return 1
+  endif
+  return 0
+endfunction
+
+function! s:IsStart(kind, l) abort
+  let t = getline(a:l)
+  if s:IsComment(t) | return 0 | endif
+  if a:kind ==# 'function' | return s:IsFunction(a:l) | endif
+  for p in s:pat[a:kind]
+    if t =~# p | return 1 | endif
+  endfor
+  return 0
+endfunction
+
+" ── end detection ─────────────────────────────────────────────
+function! s:EndByIndent(l) abort
+  let base = indent(a:l)
+  let last = a:l
+  let n = a:l + 1
+  while n <= line('$')
+    let t = getline(n)
+    if t !~# '^\s*$'
+      if indent(n) > base
+            \ || (indent(n) == base && t =~# '\v^\s*%(elif|else|except|finally|elsif|elseif|rescue|ensure)>')
+        let last = n
       else
-        echo "port $pt freed"
-      fi
-    done
-  fi
-  echo "killed ${#pids[@]} process(es)"
-  return $rc
-}
+        break
+      endif
+    endif
+    let n += 1
+  endwhile
+  return {'l': last, 'c': max([strlen(getline(last)), 1])}
+endfunction
 
-alias skill='smart_kill'
-alias kill_process='smart_kill'
+function! s:EndByKeyword(l) abort
+  let t = getline(a:l)
+  let base = indent(a:l)
+  " one-liner: `if x then y end`
+  if t =~# '\v<%(end\w*|fi|done|esac)>[\)\],;]*\s*$'
+    return {'l': a:l, 'c': max([strlen(t), 1])}
+  endif
+  let cl_pat = '\v^\s*%(else|elseif|elsif|elif|rescue|ensure|when)>'
+  let clause = t =~# cl_pat
+  let endpat = t =~# '\v^\s*repeat>' ? '\v^\s*until>' : '\v^\s*%(end\w*|fi|done|esac)>'
+  let n = nextnonblank(a:l + 1)
+  while n > 0
+    let t2 = getline(n)
+    let ind = indent(n)
+    if ind < base
+      break
+    elseif ind == base
+      if t2 =~# endpat
+        return {'l': n, 'c': match(t2, '\S') + 1}
+      elseif t2 =~# cl_pat
+        if clause | break | endif
+      else
+        break
+      endif
+    endif
+    let n = nextnonblank(n + 1)
+  endwhile
+  let e = prevnonblank((n > 0 ? n : line('$') + 1) - 1)
+  return {'l': e, 'c': max([strlen(getline(e)), 1])}
+endfunction
 
-find_process() {
-    if [ -z "$1" ] || [ "$1" = -h ] || [ "$1" = --help ]; then
-        _usage "find_process" "List running processes whose command line contains the name." \
-          "find_process <process_name>" \
-          "find_process v2rayN" \
-          "find_process node"
-        return 1
-    fi
-    local process_name="$1"
-    local results
-    results=$(ps aux | grep "$process_name" | grep -v grep)
-    if [ -z "$results" ]; then
-        echo "No processes found matching: $process_name"
-        return 0
-    fi
-    echo "Processes matching '$process_name':"
-    echo ""
-    echo "$results"
-    echo ""
-    local count
-    count=$(echo "$results" | wc -l)
-    echo "Found $count process(es)"
-}
+function! s:FindEnd(l) abort
+  let t  = getline(a:l)
+  let tc = substitute(t, '\s\+#.*$', '', '')
+  let tb = substitute(t, '\v\s*%(//|/\*).*$', '', '')
 
-# ==============================================================================
-# PACKAGE MANAGER UNLOCK HELPERS
-# ==============================================================================
+  " 1. Python-style: header ends with ':'
+  if tc =~# ':\s*$' && tc !~# '{'
+    return s:EndByIndent(a:l)
+  endif
 
-kill_apt() {
-  if [[ "$1" == -h || "$1" == --help ]]; then
-    _usage "kill_apt" "Stop apt/dpkg processes, remove stale locks and repair dpkg. Use when apt is stuck." \
-      "kill_apt" \
-      "kill_apt"
-    return 0
-  fi
-  local SUDO=""
-  [ "$(id -u)" -ne 0 ] && SUDO="sudo"
+  " 2. Brace languages
+  let open = []
+  let n = nextnonblank(a:l + 1)
+  if tb =~# '{\s*$'
+    let open = [a:l, strridx(tb, '{') + 1]
+  elseif n > 0 && n <= a:l + 2 && getline(n) =~# '^\s*{'
+    let open = [n, match(getline(n), '{') + 1]
+  elseif index(s:end_fts, &filetype) >= 0
+    return s:EndByKeyword(a:l)
+  elseif t =~# '{'
+    let open = [a:l, stridx(t, '{') + 1]
+  endif
 
-  local locks=(
-    /var/lib/dpkg/lock-frontend
-    /var/lib/dpkg/lock
-    /var/lib/apt/lists/lock
-    /var/cache/apt/archives/lock
-  )
-  local procs='apt|apt-get|aptitude|dpkg|unattended-upgr|apt.systemd.dai|apt-daily|packagekitd|aptd|update-manager|synaptic|gnome-software'
+  if !empty(open)
+    call cursor(open[0], open[1])
+    let e = searchpairpos('{', '}', 'nW', s:skip)
+    if e[0] > 0
+      return {'l': e[0], 'c': e[1]}
+    endif
+  endif
 
-  _kill_apt_held() {
-    local f
-    for f in "${locks[@]}"; do
-      [ -e "$f" ] || continue
-      if command -v fuser >/dev/null 2>&1; then
-        $SUDO fuser "$f" >/dev/null 2>&1 && return 0
-      fi
-    done
-    $SUDO pgrep -x -f "^($procs)$" >/dev/null 2>&1 && return 0
-    return 1
-  }
+  " 3. Fallback
+  return index(s:end_fts, &filetype) >= 0 ? s:EndByKeyword(a:l) : s:EndByIndent(a:l)
+endfunction
 
-  echo "[kill_apt] Stopping apt-related services..."
-  $SUDO systemctl stop unattended-upgrades apt-daily.service apt-daily-upgrade.service packagekit 2>/dev/null
+" ── finders ───────────────────────────────────────────────────
+function! s:FindKind(kind) abort
+  let cur    = line('.')
+  let minind = 9999
+  let l      = cur
+  let stop   = max([1, cur - 3000])
+  while l >= stop
+    let t = getline(l)
+    if t !~# '^\s*$'
+      let ind = indent(l)
+      if ind <= minind && s:IsStart(a:kind, l)
+        let e = s:FindEnd(l)
+        if e.l >= cur
+          let sc = match(t, '\v^\s*%(\}\s*)?\zs\S') + 1
+          return {'sl': l, 'sc': max([sc, 1]), 'el': e.l, 'ec': e.c}
+        endif
+      endif
+      if ind < minind | let minind = ind | endif
+    endif
+    let l -= 1
+  endwhile
+  return {}
+endfunction
 
-  echo "[kill_apt] Killing apt/dpkg processes..."
-  $SUDO pkill -9 -x -f "^($procs)$" 2>/dev/null
-  if command -v fuser >/dev/null 2>&1; then
-    local f
-    for f in "${locks[@]}"; do
-      [ -e "$f" ] && $SUDO fuser -k -9 "$f" >/dev/null 2>&1
-    done
-  fi
+function! s:FindBlock() abort
+  let s = searchpairpos('{', '}', 'bnW', s:skip)
+  if s[0] > 0
+    call cursor(s[0], s[1])
+    let e = searchpairpos('{', '}', 'nW', s:skip)
+    if e[0] > 0
+      return {'sl': s[0], 'sc': s[1], 'el': e[0], 'ec': e[1]}
+    endif
+  endif
+  " no braces: innermost of the other constructs (Python, Ruby, Lua, ...)
+  let best = {}
+  for k in ['function', 'class', 'conditional', 'loop']
+    let r = s:FindKind(k)
+    if !empty(r) && (empty(best) || r.sl > best.sl)
+      let best = r
+    endif
+  endfor
+  return best
+endfunction
 
-  local i=0
-  while _kill_apt_held && [ "$i" -lt 15 ]; do sleep 1; i=$((i + 1)); done
-
-  if _kill_apt_held; then
-    echo "[kill_apt] Something still holds the lock. Inspect with: ps aux | grep -E 'apt|dpkg'"
-    unset -f _kill_apt_held
-    return 1
-  fi
-
-  echo "[kill_apt] Removing stale lock files (nothing holds them)..."
-  $SUDO rm -f "${locks[@]}"
-
-  echo "[kill_apt] Clearing partial downloads..."
-  $SUDO rm -rf /var/lib/apt/lists/partial/* 2>/dev/null
-
-  echo "[kill_apt] Repairing dpkg state..."
-  $SUDO dpkg --configure -a
-  $SUDO apt-get -o DPkg::Lock::Timeout=60 -f install -y
-
-  unset -f _kill_apt_held
-  echo "[kill_apt] apt is free."
-}
-
-# ==============================================================================
-# PROXY & SSH TUNNELS
-# ==============================================================================
-
-_set_no_proxy() {
-  local base="${NO_PROXY:-$no_proxy}" item
-  for item in localhost 127.0.0.1 ::1; do
-    case ",$base," in
-      *",$item,"*) ;;
-      *) base="${base:+$base,}$item" ;;
-    esac
-  done
-  export NO_PROXY="$base" no_proxy="$base"
-}
-
-_clear_proxy_vars() {
-  unset ALL_PROXY all_proxy \
-        HTTP_PROXY http_proxy \
-        HTTPS_PROXY https_proxy \
-        FTP_PROXY ftp_proxy
-  _set_no_proxy
-}
-
-_export_proxy_vars() {
-  export HTTP_PROXY="$1"  http_proxy="$1" \
-         HTTPS_PROXY="$2" https_proxy="$2" \
-         ALL_PROXY="$3"   all_proxy="$3"
-  _set_no_proxy
-}
-
-ssh() {
-    if [[ "$TERM" == "xterm-ghostty" ]]; then
-        TERM=xterm-256color command ssh "$@"
-    else
-        command ssh "$@"
-    fi
-}
-
-set_ssh_terminal() {
-  local target="$1"
-  local port="${2:-10810}"
-  local url="socks5h://127.0.0.1:$port"
-  local sock="$HOME/.ssh/proxy-${target//[^a-zA-Z0-9]/_}.sock"
-
-  if [[ -z "$target" || "$target" == -h || "$target" == --help || "$target" != *@* ]]; then
-    _usage "set_ssh_terminal" "Route THIS terminal through an SSH SOCKS tunnel (default local port 10810)." \
-      "set_ssh_terminal user@host [port]" \
-      "set_ssh_terminal root@45.38.23.244         # default port 10810" \
-      "set_ssh_terminal root@45.38.23.244 10811   # custom local port" \
-      "unset_ssh                                  # stop it (or: unset_proxy)"
-    return 1
-  fi
-
-  if ! ssh -S "$sock" -O check "$target" 2>/dev/null; then
-    ssh -fN -D "127.0.0.1:$port" \
-      -M -S "$sock" \
-      -o ServerAliveInterval=30 \
-      -o ServerAliveCountMax=3 \
-      -o ExitOnForwardFailure=yes \
-      "$target" || { echo "Failed to start tunnel"; return 1; }
-  fi
-
-  _export_proxy_vars "$url" "$url" "$url"
-
-  echo "This terminal now goes through $target (socks5h://127.0.0.1:$port)"
-}
-
-set_ssh_all() {
-  local target="$1"
-  local pidfile="/tmp/set_ssh_all.pid"
-
-  if [[ -z "$target" || "$target" == -h || "$target" == --help ]]; then
-    _usage "set_ssh_all" "Route ALL system traffic through an SSH server (needs sshuttle and sudo)." \
-      "set_ssh_all user@host   |   set_ssh_all off" \
-      "set_ssh_all root@45.38.23.244" \
-      "curl https://ifconfig.me     # should show the server's IP" \
-      "set_ssh_all off"
-    return 0
-  fi
-
-  if [[ "$target" == "off" || "$target" == "stop" ]]; then
-    if sudo test -f "$pidfile"; then
-      sudo kill "$(sudo cat "$pidfile")" 2>/dev/null
-      sudo rm -f "$pidfile"
-      echo "System-wide tunnel stopped"
-    else
-      echo "System-wide tunnel not running"
-    fi
+function! s:Jump(kind, to_end) abort
+  " In diff windows, [c / ]c keep their native meaning (previous/next change).
+  " (<Cmd> mappings don't pass a count through, so use v:count1.)
+  if &diff && a:kind ==# 'class'
+    execute 'normal! ' . v:count1 . (a:to_end ? ']c' : '[c')
     return
-  fi
-
-  if [[ "$target" != *@* ]]; then
-    _usage "set_ssh_all" "Route ALL system traffic through an SSH server." \
-      "set_ssh_all user@host   |   set_ssh_all off"
-    return 1
-  fi
-
-  if ! command -v sshuttle >/dev/null; then
-    echo "sshuttle not installed. Install it with:"
-    echo "  macOS:  brew install sshuttle"
-    echo "  Debian/Ubuntu:  sudo apt install sshuttle"
-    echo "  other:  pip install sshuttle"
-    return 1
-  fi
-
-  if sudo test -f "$pidfile" && sudo kill -0 "$(sudo cat "$pidfile")" 2>/dev/null; then
-    echo "Already running. Use: set_ssh_all off"
-    return 1
-  fi
-
-  local host="${target#*@}"
-
-  sudo sshuttle -D --pidfile="$pidfile" \
-    -r "$target" 0.0.0.0/0 \
-    --dns \
-    -x "$host" \
-    && echo "Entire system now routed through $target (stop with: set_ssh_all off)"
-}
-
-set_ssh_port() {
-  local port="$1"
-  local target="$2"
-  local sock="$HOME/.ssh/sshport-${port}.sock"
-  local url="socks5h://127.0.0.1:$port"
-
-  if [[ -z "$port" || "$port" == -h || "$port" == --help ]]; then
-    _usage "set_ssh_port" "Open a SOCKS5 tunnel on a local port and point this terminal at it." \
-      "set_ssh_port <port> user@host   |   set_ssh_port off <port>" \
-      "set_ssh_port 10808 root@45.38.23.244" \
-      "set_ssh_port off 10808"
-    return 0
-  fi
-
-  if [[ "$port" == "off" || "$port" == "stop" ]]; then
-    local p="$2"
-    sock="$HOME/.ssh/sshport-${p}.sock"
-    _clear_proxy_vars
-    ssh -S "$sock" -O exit dummy 2>/dev/null \
-      && echo "Tunnel on port $p stopped, proxy vars cleared" \
-      || echo "No tunnel on port $p, proxy vars cleared"
+  endif
+  let view = winsaveview()
+  let r = a:kind ==# 'block' ? s:FindBlock() : s:FindKind(a:kind)
+  call winrestview(view)
+  if empty(r)
+    echo 'Not inside a ' . a:kind
     return
-  fi
-
-  if [[ ! "$port" =~ ^[0-9]+$ || "$target" != *@* ]]; then
-    _usage "set_ssh_port" "Open a SOCKS5 tunnel on a local port." \
-      "set_ssh_port <port> user@host   |   set_ssh_port off <port>"
-    return 1
-  fi
-
-  if ssh -S "$sock" -O check dummy 2>/dev/null; then
-    echo "Tunnel already running on port $port"
+  endif
+  if a:to_end
+    call cursor(r.el, r.ec)
   else
-    ssh -fN -D "127.0.0.1:$port" \
-      -M -S "$sock" \
-      -o ServerAliveInterval=30 \
-      -o ServerAliveCountMax=3 \
-      -o ExitOnForwardFailure=yes \
-      "$target" || { echo "Failed to start tunnel (is port $port in use?)"; return 1; }
-  fi
+    call cursor(r.sl, r.sc)
+  endif
+endfunction
 
-  _export_proxy_vars "$url" "$url" "$url"
+" ── mappings (normal + visual) ────────────────────────────────
+" <Cmd> needs Vim 8.2.1978+ (already required elsewhere in this vimrc)
+for [s:k, s:kind] in [['f', 'function'], ['c', 'class'], ['i', 'conditional'],
+      \ ['b', 'block'], ['l', 'loop']]
+  for s:m in ['nnoremap', 'xnoremap']
+    execute s:m . " <silent> [" . s:k . " <Cmd>call <SID>Jump('" . s:kind . "', 0)<CR>"
+    execute s:m . " <silent> ]" . s:k . " <Cmd>call <SID>Jump('" . s:kind . "', 1)<CR>"
+  endfor
+endfor
 
-  echo "SOCKS5 on 127.0.0.1:$port via $target (this terminal is using it)"
-}
 
-unset_ssh() {
-  if [[ "$1" == -h || "$1" == --help ]]; then
-    _usage "unset_ssh" "Close every SSH SOCKS tunnel and the system-wide tunnel, and clear proxy vars." \
-      "unset_ssh" \
-      "unset_ssh"
-    return 0
-  fi
-  local pidfile="/tmp/set_ssh_all.pid"
-  local sock count=0
+" ══════════════════════════════════════════════════════════════
+"  Extra navigation
+" ══════════════════════════════════════════════════════════════
 
-  if sudo test -f "$pidfile"; then
-    sudo kill "$(sudo cat "$pidfile")" 2>/dev/null
-    sudo rm -f "$pidfile"
-    echo "Stopped system-wide tunnel (set_ssh_all)"
-  fi
+" Function start/end: next/prev function (brace languages, column-0 style)
+noremap ]F ]]
+noremap [F [[
 
-  while IFS= read -r sock; do
-    [[ -n "$sock" ]] || continue
-    if ssh -S "$sock" -O exit dummy 2>/dev/null; then
-      echo "Closed tunnel: $(basename "$sock")"
-      count=$((count + 1))
-    fi
-    rm -f "$sock"
-  done < <(find "$HOME/.ssh" -maxdepth 1 \( -name 'sshport-*.sock' -o -name 'proxy-*.sock' \) 2>/dev/null)
+" [f / ]f (function start/end) are NOT remapped to [{ / ]} here: the
+" "Structural jumps" section above already defines [f ]f (plus [c ]c
+" [i ]i [b ]b [l ]l) and understands functions, classes, conditionals and
+" loops. Mapping them again would silently replace it.
+" For the plain enclosing-brace jumps use [{ and ]} directly
+" (with a count, e.g. 3[{, to go further out).
+" [c / ]c are left to the structural jumps (class) as well.
 
-  _clear_proxy_vars
-  echo "Proxy env vars cleared in this terminal ($count SOCKS tunnel(s) closed)"
-}
 
-set_ssh_proxy_jump() {
-    local vps1="$1"
-    local vps2="$2"
+" ── FZF ───────────────────────────────────────────────────────
+" Make fzf popups inherit the active colorscheme
+let g:fzf_colors = {
+  \ 'fg':      ['fg', 'Normal'],
+  \ 'bg':      ['bg', 'Normal'],
+  \ 'hl':      ['fg', 'Search'],
+  \ 'fg+':     ['fg', 'CursorLine', 'Normal'],
+  \ 'bg+':     ['bg', 'CursorLine'],
+  \ 'hl+':     ['fg', 'IncSearch'],
+  \ 'info':    ['fg', 'Comment'],
+  \ 'border':  ['fg', 'Comment'],
+  \ 'prompt':  ['fg', 'Function'],
+  \ 'pointer': ['fg', 'Function'],
+  \ 'marker':  ['fg', 'Function'],
+  \ 'spinner': ['fg', 'Function'],
+  \ 'header':  ['fg', 'Comment'] }
 
-    if [ -z "$vps1" ] || [ -z "$vps2" ] || [ "$vps1" = -h ] || [ "$vps1" = --help ]; then
-        _usage "set_ssh_proxy_jump" "Route all traffic through vps2, reaching vps2 via vps1 (double hop, sshuttle)." \
-          "set_ssh_proxy_jump <user1@vps1_ip> <user2@vps2_ip>" \
-          "set_ssh_proxy_jump root@1.2.3.4 root@5.6.7.8"
-        return 1
-    fi
-
-    local vps1_ip="${vps1##*@}"
-    local vps2_ip="${vps2##*@}"
-
-    sshuttle -r "$vps2" \
-        --dns --to-ns 8.8.8.8 --to-ns 8.8.4.4 \
-        --no-latency-control \
-        --auto-hosts \
-        --exclude "$vps1_ip" \
-        --exclude "$vps2_ip" \
-        --exclude 127.0.0.0/8 \
-        --exclude 10.0.0.0/8 \
-        --exclude 172.16.0.0/12 \
-        --exclude 192.168.0.0/16 \
-        --method=auto \
-        -e "ssh -o Compression=no -o TCPKeepAlive=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=6 -o 'IPQoS=lowdelay throughput' -o Ciphers=chacha20-poly1305@openssh.com,aes128-gcm@openssh.com -o KexAlgorithms=curve25519-sha256 -o ProxyCommand='ssh -W %h:%p $vps1'" \
-        0/0
-}
-
-set_terminal_proxy_socks() {
-    local default_host="127.0.0.1"
-    local host="$default_host"
-    local port
-    local http_port="${OPENCODE_BRIDGE_PORT:-18118}"
-
-    case "$#" in
-        1)
-            if [[ "$1" == -h || "$1" == --help ]]; then
-                _usage "set_terminal_proxy_socks" "Send this terminal's traffic through a SOCKS5 proxy." \
-                  "set_terminal_proxy_socks [host] <port>   or   <host:port>" \
-                  "set_terminal_proxy_socks 1080" \
-                  "set_terminal_proxy_socks 192.168.1.10 1080" \
-                  "set_terminal_proxy_socks 127.0.0.1:1080"
-                return 0
-            fi
-            if [[ "$1" == *:* ]]; then
-                host="${1%:*}"
-                port="${1##*:}"
-            else
-                port="$1"
-            fi
-            ;;
-        2)
-            host="$1"
-            port="$2"
-            ;;
-        *)
-            _usage "set_terminal_proxy_socks" "Send this terminal's traffic through a SOCKS5 proxy (default host $default_host)." \
-              "set_terminal_proxy_socks [host] <port>   or   <host:port>" \
-              "set_terminal_proxy_socks 1080" \
-              "set_terminal_proxy_socks 192.168.1.10 1080" \
-              "set_terminal_proxy_socks 127.0.0.1:1080"
-            return 1
-            ;;
-    esac
-
-    host="${host:-$default_host}"
-
-    if [[ ! "$port" =~ ^[0-9]+$ ]] || (( port < 1 || port > 65535 )); then
-        echo "Error: invalid port '$port'"
-        return 1
-    fi
-
-    local url="socks5h://$host:$port"
-    _export_proxy_vars "$url" "$url" "$url"
-    echo "Terminal proxy set to $url"
-
-    if ! command -v gost >/dev/null 2>&1; then
-        echo "Warning: 'gost' not found, OpenCode won't be able to use the proxy."
-        return 0
-    fi
-
-    local bridge="http://127.0.0.1:$http_port"
-    local sig="gost -L $bridge -F socks5://$host:$port"
-
-    if pgrep -f -- "$sig" >/dev/null 2>&1 && nc -z 127.0.0.1 "$http_port" 2>/dev/null; then
-        echo "OpenCode HTTP bridge already running: $bridge"
-    else
-        pkill -f -- "gost -L $bridge" 2>/dev/null
-        sleep 0.5
-        if nc -z 127.0.0.1 "$http_port" 2>/dev/null; then
-            echo "Error: port $http_port is used by something else. Set OPENCODE_BRIDGE_PORT to another port."
-            return 1
-        fi
-        gost -L "$bridge" -F "socks5://$host:$port" >/dev/null 2>&1 & disown
-        sleep 0.3
-        echo "OpenCode HTTP bridge started: $bridge"
-    fi
-
-    export OPENCODE_HTTP_PROXY="$bridge"
-}
-
-proxy_test() {
-  if [[ -z "$1" || -z "$2" || "$1" == -h || "$1" == --help ]]; then
-    _usage "proxy_test" "Try http, socks5h, socks5 and socks4a against a URL through a proxy; show status, time and exit IP." \
-      "proxy_test <host> <port> [url]" \
-      "proxy_test 127.0.0.1 10809" \
-      "proxy_test 127.0.0.1 10808 https://example.com"
+" True only when fzf.vim is actually installed (needs git + :PlugInstall).
+" Without it the fzf mappings below print one short line instead of
+" throwing "Unknown function" errors.
+function! s:HaveFzf()
+  let l:p = get(g:, 'plugs', {})
+  if has_key(l:p, 'fzf.vim') && isdirectory(l:p['fzf.vim'].dir)
     return 1
-  fi
+  endif
+  echohl WarningMsg | echo '[fzf] plugin not installed (needs git, then :PlugInstall)' | echohl None
+  return 0
+endfunction
 
-  local host="$1" port="$2" url="${3:-https://www.google.com}"
-  local scheme out code time first_ok="" ip
+" bat is installed as `batcat` on Debian/Ubuntu; fall back to head if neither exists
+if executable('bat')
+  let s:bat = 'bat'
+elseif executable('batcat')
+  let s:bat = 'batcat'
+else
+  let s:bat = ''
+endif
+let s:preview_file = empty(s:bat) ? 'head -n 500 {}'  : s:bat . ' --color=always --style=numbers {}'
+let s:preview_grep = empty(s:bat) ? 'head -n 500 {1}' : s:bat . ' --color=always {1} --highlight-line {2}'
 
-  if [[ ! "$port" =~ ^[0-9]+$ ]] || (( port < 1 || port > 65535 )); then
-    echo "proxy_test: invalid port '$port'" >&2
-    return 1
-  fi
+" --no-ignore searches files that .gitignore would hide, so the heavy
+" directories are excluded explicitly (same set as the fd excludes below).
+" Drop --no-ignore if you'd rather just respect .gitignore.
+let s:rg_globs = '--glob=!.git --glob=!node_modules --glob=!dist --glob=!build --glob=!target --glob=!.cache'
+let s:rg_opts    = '--hidden --no-ignore ' . s:rg_globs . ' --ignore-case --column --line-number --no-heading --color=always'
+let s:fd_excludes = '--exclude .git --exclude node_modules --exclude .cache --exclude dist --exclude build --exclude target'
 
-  echo "Testing proxy $host:$port -> $url"
-  printf '%-10s %-6s %-8s %s\n' SCHEME CODE TIME RESULT
-  printf '%-10s %-6s %-8s %s\n' ------ ---- ---- ------
+function! FdFiles()
+  if !s:HaveFzf() | return | endif
+  let l:source = $FD . ' --type f --hidden ' . s:fd_excludes
+  call fzf#vim#files(getcwd(), {
+    \ 'source':  l:source,
+    \ 'options': [
+    \   '--prompt',  'Files> ',
+    \   '--preview', s:preview_file,
+    \   '--preview-window', 'right:50%:wrap'
+    \ ]}, 0)
+endfunction
 
-  for scheme in http socks5h socks5 socks4a; do
-    out=$(curl -s -o /dev/null -m 8 -x "$scheme://$host:$port" \
-            -w '%{http_code} %{time_total}' "$url" 2>/dev/null)
-    code="${out%% *}"
-    time="${out##* }"
+nnoremap <silent> <leader><leader> :call FdFiles()<CR>
 
-    if [[ -n "$code" && "$code" != "000" ]]; then
-      printf '%-10s %-6s %-7ss %s\n' "$scheme" "$code" "$time" "OK"
-      [[ -z "$first_ok" ]] && first_ok="$scheme"
-    else
-      printf '%-10s %-6s %-8s %s\n' "$scheme" "-" "-" "FAIL"
-    fi
-  done
+function! RipgrepFzf(query, fullscreen)
+  if !s:HaveFzf() | return | endif
+  let command_fmt     = 'rg ' . s:rg_opts . ' -- %s || true'
+  let initial_command = printf(command_fmt, shellescape(a:query))
+  let reload_command  = printf(command_fmt, '{q}')
+  let spec = {
+    \ 'options': [
+    \   '--disabled',
+    \   '--query', a:query,
+    \   '--bind', 'change:reload:' . reload_command,
+    \   '--delimiter', ':',
+    \   '--preview', s:preview_grep,
+    \   '--preview-window', '+{2}-/2'
+    \ ]}
+  call fzf#vim#grep(initial_command, fzf#vim#with_preview(spec), a:fullscreen)
+endfunction
 
-  if [[ -z "$first_ok" ]]; then
-    echo
-    echo "No scheme worked. Is the proxy running? Check: nc -zv $host $port"
-    return 1
-  fi
+command! -nargs=* -bang RG call RipgrepFzf(<q-args>, <bang>0)
+nnoremap <silent> <leader>n :RG<CR>
 
-  ip=$(curl -s -m 8 -x "$first_ok://$host:$port" https://api.ipify.org 2>/dev/null)
-  echo
-  echo "Exit IP via $first_ok: ${ip:-unavailable}"
-}
+function! RipgrepWord(word, fullscreen)
+  if !s:HaveFzf() | return | endif
+  if a:word ==# '' | echo 'No word under cursor' | return | endif
+  let command_fmt     = 'rg ' . s:rg_opts . ' -- %s || true'
+  let initial_command = printf(command_fmt, shellescape(a:word))
+  let reload_command  = printf(command_fmt, '{q}')
+  let spec = {
+    \ 'options': [
+    \   '--disabled',
+    \   '--query', a:word,
+    \   '--prompt', 'Grep[' . a:word . ']> ',
+    \   '--bind', 'change:reload:' . reload_command,
+    \   '--delimiter', ':',
+    \   '--preview', s:preview_grep,
+    \   '--preview-window', '+{2}-/2'
+    \ ]}
+  call fzf#vim#grep(initial_command, fzf#vim#with_preview(spec), a:fullscreen)
+endfunction
 
-unset_terminal_proxy_socks() {
-    if [[ "$1" == -h || "$1" == --help ]]; then
-        _usage "unset_terminal_proxy_socks" "Stop the OpenCode HTTP bridge (gost) and clear proxy variables." \
-          "unset_terminal_proxy_socks" \
-          "unset_terminal_proxy_socks"
-        return 0
-    fi
-    pkill -f -- "gost -L http://127.0.0.1:${OPENCODE_BRIDGE_PORT:-18118}" 2>/dev/null
-    unset OPENCODE_HTTP_PROXY
-    unset ALL_PROXY all_proxy HTTP_PROXY http_proxy HTTPS_PROXY https_proxy
-    echo "Terminal proxy cleared"
-}
+nnoremap <silent> <leader>1 :call RipgrepWord(expand('<cword>'), 0)<CR>
 
-opencode() {
-    if [[ -n "$OPENCODE_HTTP_PROXY" ]]; then
-        (
-            unset ALL_PROXY all_proxy
-            export HTTP_PROXY="$OPENCODE_HTTP_PROXY" HTTPS_PROXY="$OPENCODE_HTTP_PROXY"
-            export http_proxy="$OPENCODE_HTTP_PROXY" https_proxy="$OPENCODE_HTTP_PROXY"
-            export NO_PROXY="localhost,127.0.0.1,::1" no_proxy="localhost,127.0.0.1,::1"
-            command opencode "$@"
-        )
-    else
-        command opencode "$@"
-    fi
-}
+" Grep the path segment (split on / and \) under the cursor
+function! s:GrepUnderCursor2()
+  let l:line = getline('.')
+  let l:idx  = col('.') - 1
+  if l:idx >= len(l:line) || l:line[l:idx] =~# '\s'
+    echo "No token under cursor"
+    return
+  endif
 
-set_terminal_proxy_http() {
-    if [[ -z "$1" || "$1" == -h || "$1" == --help ]]; then
-        _usage "set_terminal_proxy_http" "Send this terminal's HTTP/HTTPS traffic through an HTTP proxy (host defaults to 127.0.0.1)." \
-          "set_terminal_proxy_http [host] <port>" \
-          "set_terminal_proxy_http 7890" \
-          "set_terminal_proxy_http 192.168.1.10 7890"
-        return 0
-    fi
-    local host="127.0.0.1" port
-    case "$#" in
-        1) port="$1" ;;
-        2) host="$1"; port="$2" ;;
-        *) _usage "set_terminal_proxy_http" "Send HTTP/HTTPS traffic through an HTTP proxy." \
-             "set_terminal_proxy_http [host] <port>"
-           return 1 ;;
-    esac
-    local url="http://$host:$port"
-    _export_proxy_vars "$url" "$url" ""
-    unset ALL_PROXY all_proxy
-    echo "Terminal proxy set to $url"
-}
+  " Bounds of the whitespace-delimited token around the cursor
+  let l:s = l:idx
+  while l:s > 0 && l:line[l:s - 1] !~# '\s'
+    let l:s -= 1
+  endwhile
+  let l:e = l:idx
+  while l:e < len(l:line) - 1 && l:line[l:e + 1] !~# '\s'
+    let l:e += 1
+  endwhile
 
-set_terminal_proxy_v2raya() {
-    if [[ "$1" == -h || "$1" == --help ]]; then
-        _usage "set_terminal_proxy_v2raya" "Point this terminal at the local v2rayA proxy (HTTP 20171, SOCKS 20170)." \
-          "set_terminal_proxy_v2raya" \
-          "set_terminal_proxy_v2raya"
-        return 0
-    fi
-    _export_proxy_vars "http://127.0.0.1:20171" "http://127.0.0.1:20171" "socks5h://127.0.0.1:20170"
-}
+  " Cursor on a separator: use the neighbouring segment
+  if l:line[l:idx] =~# '[/\\]'
+    let l:idx += (l:idx < l:e) ? 1 : -1
+  endif
+  if l:idx < l:s || l:line[l:idx] =~# '[/\\]'
+    echo "No token under cursor"
+    return
+  endif
 
-set_terminal_proxy_v2rayn() {
-    if [[ "$1" == -h || "$1" == --help ]]; then
-        _usage "set_terminal_proxy_v2rayn" "Point this terminal at the local v2rayN proxy (port 10808)." \
-          "set_terminal_proxy_v2rayn" \
-          "set_terminal_proxy_v2rayn"
-        return 0
-    fi
-    _export_proxy_vars "http://127.0.0.1:10808" "http://127.0.0.1:10808" "socks5://127.0.0.1:10808"
-}
+  " Expand to the segment between separators
+  let l:ss = l:idx
+  while l:ss > l:s && l:line[l:ss - 1] !~# '[/\\]'
+    let l:ss -= 1
+  endwhile
+  let l:se = l:idx
+  while l:se < l:e && l:line[l:se + 1] !~# '[/\\]'
+    let l:se += 1
+  endwhile
 
-set_terminal_proxy_hiddify() {
-    if [[ "$1" == -h || "$1" == --help ]]; then
-        _usage "set_terminal_proxy_hiddify" "Point this terminal at the local Hiddify proxy (port 12334)." \
-          "set_terminal_proxy_hiddify" \
-          "set_terminal_proxy_hiddify"
-        return 0
-    fi
-    _export_proxy_vars "http://127.0.0.1:12334" "http://127.0.0.1:12334" "socks5://127.0.0.1:12334"
-}
+  call RipgrepWord(l:line[l:ss : l:se], 0)
+endfunction
 
-set_terminal_proxy_mhm() {
-    if [[ "$1" == -h || "$1" == --help ]]; then
-        _usage "set_terminal_proxy_mhm" "Point this terminal at the local MHM SOCKS proxy (port 8085)." \
-          "set_terminal_proxy_mhm" \
-          "set_terminal_proxy_mhm"
-        return 0
-    fi
-    _export_proxy_vars "socks5://127.0.0.1:8085" "socks5://127.0.0.1:8085" "socks5://127.0.0.1:8085"
-}
+nnoremap <silent> <leader>2 :call <SID>GrepUnderCursor2()<CR>
 
-unset_terminal_proxy() {
-  if [[ "$1" == -h || "$1" == --help ]]; then
-    _usage "unset_terminal_proxy" "Clear all proxy environment variables in this terminal." \
-      "unset_terminal_proxy" \
-      "unset_terminal_proxy"
-    return 0
-  fi
-  _clear_proxy_vars
-  echo "Terminal proxy variables cleared (NO_PROXY=$NO_PROXY)"
-}
+" Grep the whole whitespace-delimited WORD under the cursor
+nnoremap <silent> <leader>3 :call RipgrepWord(expand('<cWORD>'), 0)<CR>
 
-unset_proxy() {
-  if [[ "$1" == -h || "$1" == --help ]]; then
-    _usage "unset_proxy" "Clear SSH tunnels, the system-wide tunnel and proxy variables." \
-      "unset_proxy" \
-      "unset_proxy"
-    return 0
-  fi
-  unset_ssh
-  unset_terminal_proxy
-  echo "Everything cleared: SSH tunnels, system-wide tunnel, and terminal proxy variables"
-}
 
-ssh_proxy_v2rayn() {
-    if [[ -z "$1" || "$1" == -h || "$1" == --help ]]; then
-        _usage "ssh_proxy_v2rayn" "SSH to a host through the local v2rayN proxy (port 10808)." \
-          "ssh_proxy_v2rayn <user@host>" \
-          "ssh_proxy_v2rayn root@45.38.23.244"
-        return 1
-    fi
-    /usr/bin/ssh -o "ProxyCommand=nc -X 5 -x 127.0.0.1:10808 %h %p" "$1"
-}
+" ══════════════════════════════════════════════════════════════
+"  Custom Statusline
+" ══════════════════════════════════════════════════════════════
 
-ssh_proxy_v2raya() {
-    if [[ -z "$1" || "$1" == -h || "$1" == --help ]]; then
-        _usage "ssh_proxy_v2raya" "SSH to a host through the local v2rayA SOCKS proxy (port 20170)." \
-          "ssh_proxy_v2raya <user@host>" \
-          "ssh_proxy_v2raya root@45.38.23.244"
-        return 1
-    fi
-    /usr/bin/ssh -o "ProxyCommand=nc -X 5 -x 127.0.0.1:20170 %h %p" "$1"
-}
+function! s:SetStatuslineHls()
+    hi StatusLine   guifg=NONE guibg=NONE gui=NONE cterm=NONE
+    hi StatusLineNC guifg=NONE guibg=NONE gui=NONE cterm=NONE
+    hi SLAccent        guifg=#7aa2f7 guibg=NONE gui=NONE cterm=NONE
+    hi SLInsertAccent  guifg=#0db9d7 guibg=NONE gui=NONE cterm=NONE
+    hi SLVisualAccent  guifg=#a487d8 guibg=NONE gui=NONE cterm=NONE
+    hi SLReplaceAccent guifg=#d94a4a guibg=NONE gui=NONE cterm=NONE
+    hi SLCmdAccent     guifg=#e0af68 guibg=NONE gui=NONE cterm=NONE
+    hi SLTermAccent    guifg=#565f89 guibg=NONE gui=NONE cterm=NONE
+    hi SLText          guifg=#c0caf5 guibg=NONE gui=NONE cterm=NONE
+    hi SLExtra         guifg=#a9b1d6 guibg=NONE gui=NONE cterm=NONE
+    hi SLModified      guifg=#c0caf5 guibg=NONE gui=NONE cterm=NONE
+    hi SLGitAdd        guifg=#1abc9c guibg=NONE gui=NONE cterm=NONE
+    hi SLGitChange     guifg=#e0af68 guibg=NONE gui=NONE cterm=NONE
+    hi SLGitDelete     guifg=#db4b4b guibg=NONE gui=NONE cterm=NONE
+    hi SLError         guifg=#db4b4b guibg=NONE gui=NONE cterm=NONE
+    hi SLWarn          guifg=#e0af68 guibg=NONE gui=NONE cterm=NONE
+endfunction
 
-vnc-tunnel() {
-    if [[ -z "$1" || "$1" == -h || "$1" == --help ]]; then
-        _usage "vnc-tunnel" "Tunnel VNC (port 5901) from the remote host over SSH, via SOCKS 1080. Then connect TigerVNC to localhost:1 (not the remote IP)." \
-          "vnc-tunnel <ip>" \
-          "vnc-tunnel 95.182.100.214"
-        return 1
-    fi
-    echo "Starting VNC tunnel to $1..."
-    echo "Then connect TigerVNC to localhost:1 (not the remote IP)."
-    ssh -o ProxyCommand="nc -X 5 -x 127.0.0.1:1080 %h %p" \
-        -L 5901:localhost:5901 \
-        -N root@$1
-}
+call s:SetStatuslineHls()
+augroup SLHighlights
+    autocmd!
+    autocmd ColorScheme * call s:SetStatuslineHls()
+augroup END
 
-brave_proxy() {
-    if [[ "$1" == -h || "$1" == --help ]]; then
-        _usage "brave_proxy" "Open Brave routed through the local SOCKS proxy (port 10808)." \
-          "brave_proxy [url...]" \
-          "brave_proxy" \
-          "brave_proxy https://example.com"
-        return 0
-    fi
-    brave --proxy-server="socks5://127.0.0.1:10808" "$@" &
-}
+let s:mode_map = {
+    \ 'n':    ['NORMAL',    '%#SLAccent#'],
+    \ 'no':   ['O-PEND',    '%#SLAccent#'],
+    \ 'i':    ['INSERT',    '%#SLInsertAccent#'],
+    \ 'ic':   ['INSERT',    '%#SLInsertAccent#'],
+    \ 'v':    ['VISUAL',    '%#SLVisualAccent#'],
+    \ 'V':    ['V-LINE',    '%#SLVisualAccent#'],
+    \ "\<C-v>": ['V-BLOCK', '%#SLVisualAccent#'],
+    \ 'R':    ['REPLACE',   '%#SLReplaceAccent#'],
+    \ 'Rv':   ['V-REPLACE', '%#SLReplaceAccent#'],
+    \ 'c':    ['COMMAND',   '%#SLCmdAccent#'],
+    \ 't':    ['TERMINAL',  '%#SLTermAccent#'],
+    \ 'nt':   ['TERMINAL',  '%#SLTermAccent#'],
+    \ 's':    ['SELECT',    '%#SLVisualAccent#'],
+    \ 'S':    ['S-LINE',    '%#SLVisualAccent#'],
+    \ }
 
-thorium_proxy() {
-    if [[ "$1" == -h || "$1" == --help ]]; then
-        _usage "thorium_proxy" "Open Thorium routed through the local SOCKS proxy (port 10808)." \
-          "thorium_proxy [url...]" \
-          "thorium_proxy" \
-          "thorium_proxy https://example.com"
-        return 0
-    fi
-    thorium-browser --proxy-server="socks5://127.0.0.1:10808" "$@" &
-}
+function! SLMode()
+    let m    = mode()
+    " mode() can return compound values (ix, Rc, nov, niI, cv, ...);
+    " fall back to the first character so they still get a proper label.
+    let info = get(s:mode_map, m, get(s:mode_map, m[0], [toupper(m), '%#SLAccent#']))
+    return info[1] . ' ' . info[0] . ' %#SLText#'
+endfunction
 
-_default_gateway() {
-  local gw
-  gw=$(ip route show default 2>/dev/null | awk '/default/ {print $3; exit}')
-  if [ -z "$gw" ] && command -v route >/dev/null 2>&1; then
-    gw=$(route -n get default 2>/dev/null | awk '/gateway:/ {print $2; exit}')
-  fi
-  [ -n "$gw" ] && echo "$gw"
-}
+function! SLFilename()
+    let fpath = expand('%:.')
+    if fpath ==# '' || fpath ==# '.'
+        return '%#SLText# [No Name] '
+    endif
+    let file   = fnamemodify(fpath, ':t')
+    let parent = fnamemodify(fpath, ':h')
+    let result = parent ==# '.' ? file : parent . '/' . file
+    if winwidth(0) <= 80
+        let result = pathshorten(result)
+    endif
+    " a literal % in a filename would otherwise be read as a statusline item
+    let result = substitute(result, '%', '%%', 'g')
+    return '%#SLText# ' . result . ' '
+endfunction
 
-connect_shared_proxy() {
-  if [[ "$1" == -h || "$1" == --help ]]; then
-    _usage "connect_shared_proxy" "Test whether a TCP port on a LAN proxy host is reachable (defaults 192.168.1.2:10808)." \
-      "connect_shared_proxy [host] [port]" \
-      "connect_shared_proxy" \
-      "connect_shared_proxy 192.168.1.5 7890"
-    return 0
-  fi
-  local host="${1:-192.168.1.2}"
-  local port="${2:-10808}"
-  nc -zv -w 5 "$host" "$port"
-}
+function! SLModified()
+    if &readonly  | return '%#SLError# 󰌾 %#SLText#' | endif
+    if &modified  | return '%#SLModified# ~ %#SLText#' | endif
+    return ''
+endfunction
 
-_detect_port_protocol() {
-  local host="$1" port="$2"
-  local found=() hex line code banner svc
+function! SLVCS()
+    if exists('*FugitiveHead')
+        let head = FugitiveHead()
+        if head ==# '' | return '' | endif
+        if len(head) > 20 | let head = head[:16] . '…' | endif
+        return '%#SLExtra#  ' . substitute(head, '%', '%%', 'g') . ' '
+    endif
+    return ''
+endfunction
 
-  hex=$( (printf '\x05\x01\x00'; sleep 1) | nc -w 2 "$host" "$port" 2>/dev/null \
-         | head -c 2 | od -An -tx1 | tr -d ' \n')
-  case "$hex" in
-    0500) found+=("SOCKS5 (no auth)") ;;
-    0502) found+=("SOCKS5 (user/pass auth)") ;;
-    05ff) found+=("SOCKS5 (auth required, none accepted)") ;;
-  esac
+function! SLSearch()
+    if !v:hlsearch | return '' | endif
+    try
+        let s = searchcount({'maxcount': 999})
+        if empty(s) || !has_key(s, 'total') || s.total == 0 | return '' | endif
+        return '%#SLExtra# ' . s.current . '/' . s.total . ' '
+    catch
+        return ''
+    endtry
+endfunction
 
-  hex=$( (printf '\x04\x01\x00\x50\x01\x01\x01\x01\x00'; sleep 1) \
-         | nc -w 2 "$host" "$port" 2>/dev/null | head -c 2 | od -An -tx1 | tr -d ' \n')
-  case "$hex" in
-    005a|005b|005c|005d) found+=("SOCKS4") ;;
-  esac
+function! SLMacro()
+    let reg = reg_recording()
+    return reg !=# '' ? '%#SLError# 󰑋 @' . reg . ' ' : ''
+endfunction
 
-  line=$( (printf 'CONNECT example.com:443 HTTP/1.1\r\nHost: example.com:443\r\n\r\n'; sleep 1) \
-          | nc -w 2 "$host" "$port" 2>/dev/null | head -1 | tr -d '\r\0')
-  if [[ "$line" == HTTP/* ]]; then
-    code=$(awk '{print $2}' <<< "$line")
-    case "$code" in
-      200)         found+=("HTTP proxy (CONNECT ok)") ;;
-      407)         found+=("HTTP proxy (auth required)") ;;
-      403|502|503) found+=("HTTP proxy (CONNECT refused/failed: $code)") ;;
-      *)           found+=("HTTP server (not a proxy, status $code)") ;;
-    esac
-  fi
+function! SLBigFile()
+    return line('$') > 1000 ? '%#SLWarn# 󰋩 big ' : ''
+endfunction
 
-  if [ ${#found[@]} -eq 0 ]; then
-    banner=$( (sleep 1) | nc -w 2 "$host" "$port" 2>/dev/null \
-              | head -c 80 | tr -cd '[:print:]\n' | head -1)
-    case "$banner" in
-      SSH-*)             found+=("SSH") ;;
-      220*FTP*|220*ftp*) found+=("FTP") ;;
-      220*)              found+=("SMTP/FTP (banner: ${banner:0:40})") ;;
-      RFB*)              found+=("VNC") ;;
-      *mysql*|*MariaDB*) found+=("MySQL/MariaDB") ;;
-      "")                ;;
-      *)                 found+=("Unknown (banner: ${banner:0:40})") ;;
-    esac
-  fi
+function! SLFiletype()
+    return &filetype !=# '' ? '%#SLExtra#  ' . &filetype . ' ' : ''
+endfunction
 
-  if [ ${#found[@]} -eq 0 ]; then
-    svc=$(getent services "$port/tcp" 2>/dev/null | awk '{print $1}')
-    found+=("${svc:+$svc (by port number)}")
-    [ -z "${found[0]}" ] && found=("Unknown / silent (maybe TLS or custom)")
-  fi
+function! SLEncoding()
+    let enc = &fileencoding !=# '' ? &fileencoding : &encoding
+    return (enc !=# 'utf-8' && enc !=# '') ? '%#SLExtra#  ' . toupper(enc) . ' ' : ''
+endfunction
 
-  local IFS=','
-  echo "${found[*]}" | sed 's/,/ + /g'
-}
+function! SLFileFormat()
+    let icons = {'unix': 'LF', 'dos': 'CRLF', 'mac': 'CR'}
+    return '%#SLExtra#  ' . get(icons, &fileformat, &fileformat) . ' '
+endfunction
 
-scan_shared_proxy() {
-  if [[ "$1" == -h || "$1" == --help ]]; then
-    _usage "scan_shared_proxy" "Find open ports on a host and identify each protocol (SOCKS, HTTP, SSH...). With no host, sweep your LAN gateway's /24 for proxy ports." \
-      "scan_shared_proxy [host] [common|all|START-END|port]" \
-      "scan_shared_proxy                  # LAN sweep, common ports" \
-      "scan_shared_proxy all              # LAN sweep, all ports" \
-      "scan_shared_proxy 192.168.1.2      # one host, common ports" \
-      "scan_shared_proxy 192.168.1.2 all  # one host, all ports" \
-      "scan_shared_proxy 8000-9000        # LAN sweep, a port range"
-    return 0
-  fi
-  local host mode
+function! SLLineInfo()
+    if &filetype ==# 'alpha' | return '' | endif
+    let pct = float2nr(floor(line('.') * 100.0 / line('$')))
+    return '%#SLExtra# ' . line('.') . ':' . col('.') . ' ' . pct . '%% '
+endfunction
 
-  if [[ "$1" =~ ^(common|all)$ || "$1" =~ ^[0-9]+(-[0-9]+)?$ ]]; then
-    mode="$1"
-    host=""
+let s:scrollbar_chars = ['󰪞', '󰪟', '󰪠', '󰪡', '󰪢', '󰪣', '󰪤', '󰪥']
+function! SLScrollbar()
+    let n   = len(s:scrollbar_chars)
+    let idx = max([1, min([n, float2nr(ceil(line('.') * 1.0 / line('$') * n))])])
+    return '%#SLExtra# ' . s:scrollbar_chars[idx - 1] . ' '
+endfunction
+
+" Character count is disabled (wordcount() is slow and the statusline
+" redraws constantly). The old duplicate definition that was shadowed by
+" this stub has been removed.
+function! SLCharcount()
+    return ''
+endfunction
+
+function! SLLinecount()
+    return &filetype ==# 'alpha' ? '' : '%#SLExtra# ' . line('$') . ' '
+endfunction
+
+function! SLVenv()
+    if &filetype !=# 'python' | return '' | endif
+    let env = !empty($VIRTUAL_ENV) ? $VIRTUAL_ENV : $CONDA_DEFAULT_ENV
+    return env !=# '' ? '%#SLExtra# 󰆧 ' . fnamemodify(env, ':t') . ' ' : ''
+endfunction
+
+function! ActiveStatusline()
+    let w = winwidth(0)
+    let left =
+        \ SLMode()     .
+        \ SLFilename() .
+        \ SLModified() .
+        \ SLVCS()
+    let right =
+        \ SLMacro()                           .
+        \ SLSearch()                          .
+        \ SLBigFile()                         .
+        \ (w > 100 ? SLVenv()      : '')      .
+        \ (w > 100 ? SLFiletype()  : '')      .
+        \ SLLineInfo()                        .
+        \ SLScrollbar()                       .
+        \ (w > 90  ? SLCharcount() : '')      .
+        \ (w > 80  ? SLLinecount() : '')      .
+        \ (w > 110 ? SLEncoding()  : '')      .
+        \ (w > 110 ? SLFileFormat(): '')
+    return left . '%=' . right
+endfunction
+
+function! InactiveStatusline()
+    return '%#SLTermAccent#' . SLFilename() . SLModified()
+endfunction
+
+augroup CustomStatusline
+    autocmd!
+    autocmd WinEnter,BufEnter * setlocal statusline=%!ActiveStatusline()
+    autocmd WinLeave,BufLeave * setlocal statusline=%!InactiveStatusline()
+    autocmd FileType qf,help  setlocal statusline=%!ActiveStatusline()
+augroup END
+
+set statusline=%!ActiveStatusline()
+
+" ══════════════════════════════════════════════════════════════
+"  Marks Plugin
+" ══════════════════════════════════════════════════════════════
+
+" ── Config ────────────────────────────────────────────────────
+let s:marks_save_path  = expand('~/.vim/marks.json')
+let s:marks_buf        = -1
+let s:marks_win        = -1
+" Bright enough to read on habamax's dark background
+let g:marks_colors     = { 'global': '#e5c07b', 'local': '#61afef' }
+
+" ── Highlights ────────────────────────────────────────────────
+function! s:InitMarksHighlights()
+  execute 'hi markGlobal guifg=' . g:marks_colors.global . ' gui=bold'
+  execute 'hi markLocal  guifg=' . g:marks_colors.local  . ' gui=bold'
+endfunction
+call s:InitMarksHighlights()
+augroup MarksHighlights
+  autocmd!
+  autocmd ColorScheme * call s:InitMarksHighlights()
+augroup END
+
+" ── Signs ─────────────────────────────────────────────────────
+function! s:InitMarksSigns()
+  for c in range(char2nr('A'), char2nr('Z'))
+    let mark = nr2char(c)
+    call sign_define('mark_' . mark, { 'text': mark . ' ', 'texthl': 'markGlobal' })
+  endfor
+  for c in range(char2nr('a'), char2nr('z'))
+    let mark = nr2char(c)
+    call sign_define('mark_' . mark, { 'text': mark . ' ', 'texthl': 'markLocal' })
+  endfor
+endfunction
+call s:InitMarksSigns()
+
+" ── Snapshot ──────────────────────────────────────────────────
+" Lowercase marks (a-z) are buffer-local, but getpos("'x") always
+" resolves against the *current* buffer — its returned bufnum is
+" only ever non-zero for numbered/uppercase marks. getmarklist({buf})
+" queries a specific buffer's local marks directly, so it's used
+" here (with a buffer-switching fallback for very old Vim).
+function! s:GetLocalMarksForBuf(bnr)
+  let result = {}
+
+  if exists('*getmarklist')
+    for m in getmarklist(a:bnr)
+      let mark = m.mark[1:]
+      if mark =~# '^[a-z]$'
+        let result[mark] = { 'lnum': m.pos[1], 'col': m.pos[2] }
+      endif
+    endfor
+    return result
+  endif
+
+  " Fallback for Vim builds without getmarklist(): briefly switch
+  " into the buffer to read its marks, then switch back.
+  let l:cur = bufnr('%')
+  if a:bnr != l:cur
+    noautocmd execute 'buffer ' . a:bnr
+  endif
+  for c in range(char2nr('a'), char2nr('z'))
+    let mark = nr2char(c)
+    let pos  = getpos("'" . mark)
+    if pos[1] != 0
+      let result[mark] = { 'lnum': pos[1], 'col': pos[2] }
+    endif
+  endfor
+  if a:bnr != l:cur
+    noautocmd execute 'buffer ' . l:cur
+  endif
+
+  return result
+endfunction
+
+function! s:MarksSnapshot()
+  let data = { 'global': {}, 'local': {} }
+
+  for c in range(char2nr('A'), char2nr('Z'))
+    let mark = nr2char(c)
+    let pos  = getpos("'" . mark)
+    if pos[1] != 0
+      let fname = fnamemodify(bufname(pos[0] != 0 ? pos[0] : bufnr('%')), ':p')
+      if fname !=# ''
+        let data.global[mark] = { 'file': fname, 'lnum': pos[1], 'col': pos[2] }
+      endif
+    endif
+  endfor
+
+  for bnr in range(1, bufnr('$'))
+    if !buflisted(bnr) || !bufloaded(bnr) | continue | endif
+    let fname = fnamemodify(bufname(bnr), ':p')
+    if fname ==# '' | continue | endif
+    let buf_marks = s:GetLocalMarksForBuf(bnr)
+    if !empty(buf_marks)
+      let data.local[fname] = buf_marks
+    endif
+  endfor
+
+  return data
+endfunction
+
+" ── Persistence ───────────────────────────────────────────────
+function! s:MarksReadFile()
+  if !filereadable(s:marks_save_path) | return {} | endif
+  try
+    let l:d = json_decode(join(readfile(s:marks_save_path), ''))
+  catch
+    return {}
+  endtry
+  return type(l:d) == v:t_dict ? l:d : {}
+endfunction
+
+" Live marks merged over what is on disk, so files not opened this
+" session keep their saved marks.
+function! s:MarksMerged()
+  let l:snap  = s:MarksSnapshot()
+  let l:old   = s:MarksReadFile()
+  let l:local = type(get(l:old, 'local', 0)) == v:t_dict ? l:old.local : {}
+  for l:bnr in range(1, bufnr('$'))
+    if buflisted(l:bnr) && bufloaded(l:bnr) && getbufvar(l:bnr, 'marks_loaded', 0)
+      let l:f = fnamemodify(bufname(l:bnr), ':p')
+      if has_key(l:local, l:f) | call remove(l:local, l:f) | endif
+    endif
+  endfor
+  call extend(l:local, l:snap.local)
+  let l:snap.local = l:local
+  return l:snap
+endfunction
+
+function! s:MarksWrite(data)
+  " ~/.vim may not exist yet (e.g. before vim-plug creates it)
+  let l:dir = fnamemodify(s:marks_save_path, ':h')
+  if !isdirectory(l:dir)
+    call mkdir(l:dir, 'p', 0755)
+  endif
+  call writefile([json_encode(a:data)], s:marks_save_path)
+endfunction
+
+function! s:MarksSave(...)
+  let l:quiet = a:0 ? a:1 : 0
+  let data = s:MarksMerged()
+  try
+    call s:MarksWrite(data)
+    if !l:quiet
+      echo printf('[marks] saved %d global, %d file(s) with local marks',
+            \ len(data.global), len(data.local))
+    endif
+  catch
+    echohl ErrorMsg | echo '[marks] write error: ' . v:exception | echohl None
+  endtry
+endfunction
+
+function! s:MarksLoad()
+  let data = s:MarksReadFile()
+  if empty(data) | return | endif
+  if type(get(data, 'global', 0)) == v:t_dict
+    for [mark, info] in items(data.global)
+      if has_key(info, 'file') && has_key(info, 'lnum')
+        let bnr = bufnr(info.file, 1)
+        call setbufvar(bnr, '&buflisted', 1)
+        silent! call setpos("'" . mark, [bnr, info.lnum, get(info, 'col', 0), 0])
+      endif
+    endfor
+  endif
+  " Lowercase marks can only be set in the *current* buffer
+  call s:MarksLoadForBuf(bufnr('%'), 1)
+  call s:MarksUpdateSigns()
+endfunction
+
+" Runs once per buffer (unless forced) so it never overwrites live marks.
+function! s:MarksLoadForBuf(bufnr, ...)
+  let l:force = a:0 ? a:1 : 0
+  if a:bufnr <= 0 || bufname(a:bufnr) ==# '' || getbufvar(a:bufnr, '&buftype') !=# ''
+    return
+  endif
+  if !l:force && getbufvar(a:bufnr, 'marks_loaded', 0) | return | endif
+  call setbufvar(a:bufnr, 'marks_loaded', 1)
+  let l:locals = get(get(s:MarksReadFile(), 'local', {}), fnamemodify(bufname(a:bufnr), ':p'), {})
+  for [mark, info] in items(l:locals)
+    silent! call setpos("'" . mark, [a:bufnr, info.lnum, get(info, 'col', 0), 0])
+  endfor
+endfunction
+
+" ── Sign column refresh ───────────────────────────────────────
+" NOTE: marks use their own sign group ('marks'), separate from gitgutter's
+" signs, so both can show in the sign column at the same time.
+function! s:MarksUpdateSigns()
+  let bnr   = bufnr('%')
+  let fname = fnamemodify(bufname(bnr), ':p')
+  call sign_unplace('marks', { 'buffer': bnr })
+  if fname ==# '' | return | endif
+
+  for c in range(char2nr('A'), char2nr('Z'))
+    let mark = nr2char(c)
+    let pos  = getpos("'" . mark)
+    if pos[1] != 0
+      let mark_fname = fnamemodify(bufname(pos[0] != 0 ? pos[0] : bnr), ':p')
+      if mark_fname ==# fname
+        call sign_place(0, 'marks', 'mark_' . mark, bnr, { 'lnum': pos[1] })
+      endif
+    endif
+  endfor
+
+  for c in range(char2nr('a'), char2nr('z'))
+    let mark = nr2char(c)
+    let pos  = getpos("'" . mark)
+    if pos[1] != 0
+      let mark_buf = pos[0] != 0 ? pos[0] : bnr
+      if mark_buf == bnr
+        call sign_place(0, 'marks', 'mark_' . mark, bnr, { 'lnum': pos[1] })
+      endif
+    endif
+  endfor
+endfunction
+
+" ── Delete all marks ──────────────────────────────────────────
+function! s:MarksDeleteAll()
+  let l:cur = bufnr('%')
+  delmarks A-Z
+  " noautocmd: hopping through buffers must not trigger BufEnter/BufWinEnter
+  " handlers (statusline, mark reloading, ...)
+  for l:b in filter(range(1, bufnr('$')), 'buflisted(v:val) && bufloaded(v:val)')
+    silent! noautocmd keepalt execute 'buffer ' . l:b
+    delmarks a-z
+  endfor
+  silent! noautocmd keepalt execute 'buffer ' . l:cur
+  try
+    call s:MarksWrite({'global': {}, 'local': {}})
+  catch
+    echohl ErrorMsg | echo '[marks] write error: ' . v:exception | echohl None
+  endtry
+  call s:MarksUpdateSigns()
+  call s:MarksRefreshPanel()
+  echo '[marks] deleted all marks'
+endfunction
+
+" ── Panel: build lines ────────────────────────────────────────
+" Each panel line remembers its own jump target, so jumping no longer
+" reads the JSON or guesses the file.
+let s:marks_targets = {}
+
+function! s:MarksBuildLines(data)
+  let s:marks_targets = {}
+  let lines = [
+        \ '╔════════════════════════════════════════╗',
+        \ '║          📍 ALL MARKS                 ║',
+        \ '╚════════════════════════════════════════╝',
+        \ '',
+        \ ]
+  let has_marks = 0
+
+  if !empty(a:data.global)
+    call add(lines, '🌍 GLOBAL MARKS:')
+    for c in range(char2nr('A'), char2nr('Z'))
+      let mark = nr2char(c)
+      if has_key(a:data.global, mark)
+        let info = a:data.global[mark]
+        call add(lines, printf("  '%s  %s:%d", mark, fnamemodify(info.file, ':~:.'), info.lnum))
+        let s:marks_targets[len(lines)] = info
+        let has_marks = 1
+      endif
+    endfor
+    call add(lines, '')
+  endif
+
+  if !empty(a:data.local)
+    call add(lines, '📄 LOCAL MARKS BY FILE:')
+    for fname in sort(keys(a:data.local))
+      call add(lines, '  ' . fnamemodify(fname, ':~:.'))
+      for c in range(char2nr('a'), char2nr('z'))
+        let mark = nr2char(c)
+        if has_key(a:data.local[fname], mark)
+          let info = a:data.local[fname][mark]
+          call add(lines, printf("    '%s  line %d", mark, info.lnum))
+          let s:marks_targets[len(lines)] = extend({'file': fname}, info, 'keep')
+          let has_marks = 1
+        endif
+      endfor
+    endfor
+    call add(lines, '')
+  endif
+
+  if !has_marks
+    call add(lines, '  (no marks set)')
+  endif
+  call add(lines, '')
+  call add(lines, 'ENTER / l — jump   q / <M-q> — close')
+  return lines
+endfunction
+
+" ── Panel: refresh in-place ───────────────────────────────────
+function! s:MarksRefreshPanel()
+  if s:marks_win == -1 || !win_id2win(s:marks_win) | return | endif
+  if s:marks_buf == -1 || !bufexists(s:marks_buf)  | return | endif
+  let lines = s:MarksBuildLines(s:MarksMerged())
+  call setbufvar(s:marks_buf, '&modifiable', 1)
+  call deletebufline(s:marks_buf, 1, '$')
+  call setbufline(s:marks_buf, 1, lines)
+  call setbufvar(s:marks_buf, '&modifiable', 0)
+endfunction
+
+" ── Panel: jump from panel line ───────────────────────────────
+function! s:MarksJump()
+  let info = get(s:marks_targets, line('.'), {})
+  if empty(info) | return | endif
+  call s:MarksClosePanel()
+  execute 'edit ' . fnameescape(info.file)
+  call cursor(info.lnum, max([get(info, 'col', 1), 1]))
+endfunction
+
+" ── Panel: close ──────────────────────────────────────────────
+function! s:MarksClosePanel()
+  if s:marks_win != -1 && win_id2win(s:marks_win)
+    call win_gotoid(s:marks_win)
+    close
+  endif
+  let s:marks_win = -1
+endfunction
+
+" ── Panel: show / toggle ──────────────────────────────────────
+function! s:MarksShow()
+  if s:marks_win != -1 && win_id2win(s:marks_win)
+    call s:MarksClosePanel()
+    return
+  endif
+
+  call s:MarksSave()
+
+  if s:marks_buf == -1 || !bufexists(s:marks_buf)
+    let s:marks_buf = bufadd('')
+    call setbufvar(s:marks_buf, '&buftype',   'nofile')
+    call setbufvar(s:marks_buf, '&bufhidden', 'hide')
+    call setbufvar(s:marks_buf, '&swapfile',  0)
+    call bufload(s:marks_buf)
+  endif
+
+  let lines = s:MarksBuildLines(s:MarksMerged())
+  call setbufvar(s:marks_buf, '&modifiable', 1)
+  call deletebufline(s:marks_buf, 1, '$')
+  call setbufline(s:marks_buf, 1, lines)
+  call setbufvar(s:marks_buf, '&modifiable', 0)
+
+  vsplit
+  let s:marks_win = win_getid()
+  execute 'buffer ' . s:marks_buf
+  vertical resize 50
+
+  nnoremap <buffer> <silent> q     :call <SID>MarksClosePanel()<CR>
+  nnoremap <buffer> <silent> <M-q> :call <SID>MarksClosePanel()<CR>
+  nnoremap <buffer> <silent> <CR>  :call <SID>MarksJump()<CR>
+  nnoremap <buffer> <silent> l     :call <SID>MarksJump()<CR>
+endfunction
+
+" ── Intercept m{x} to refresh signs + panel ───────────────────
+" Saves quietly after every mark so a crash doesn't lose them.
+function! s:SetMarkAndRefresh(mark)
+  execute 'normal! m' . a:mark
+  call s:MarksUpdateSigns()
+  call s:MarksSave(1)
+  call s:MarksRefreshPanel()
+endfunction
+
+for s:c in range(char2nr('A'), char2nr('Z'))
+  execute printf("nnoremap <silent> m%s :call <SID>SetMarkAndRefresh('%s')<CR>",
+        \ nr2char(s:c), nr2char(s:c))
+endfor
+for s:c in range(char2nr('a'), char2nr('z'))
+  execute printf("nnoremap <silent> m%s :call <SID>SetMarkAndRefresh('%s')<CR>",
+        \ nr2char(s:c), nr2char(s:c))
+endfor
+
+" ── Keymaps ───────────────────────────────────────────────────
+nnoremap <silent> <leader>sm  :call <SID>MarksSave()<CR>
+nnoremap <silent> <leader>lm  :call <SID>MarksLoad()<CR>
+nnoremap <silent> <leader>d`  :call <SID>MarksDeleteAll()<CR>
+nnoremap <silent> <localleader>` :call <SID>MarksShow()<CR>
+
+" ── Autocmds ──────────────────────────────────────────────────
+augroup MarksPlugin
+  autocmd!
+  autocmd BufWinEnter * call s:MarksLoadForBuf(expand('<abuf>') + 0)
+        \ | call s:MarksUpdateSigns()
+  autocmd VimLeavePre * call s:MarksSave(1)
+  autocmd BufEnter,BufWrite,DirChanged,CursorHold * call s:MarksUpdateSigns()
+augroup END
+
+" ── Initial load ──────────────────────────────────────────────
+" Wait for VimEnter so argument files exist; the v:vim_did_enter branch
+" covers the auto-PlugInstall re-source of this vimrc mid-startup.
+augroup MarksInitialLoad
+  autocmd!
+  if v:vim_did_enter
+    call s:MarksLoad()
   else
-    host="$1"
-    mode="${2:-common}"
-  fi
-
-  mode="${mode:-common}"
-
-  if [ -z "$host" ]; then
-    local gw base self sweep hosts h rc=0
-
-    gw=$(_default_gateway)
-    if [ -z "$gw" ]; then
-      echo "Could not detect the default gateway. Pass a host: scan_shared_proxy <ip> [mode]" >&2
-      return 1
-    fi
-
-    base="${gw%.*}"
-    self=" $(hostname -I 2>/dev/null) "
-    sweep="1080 3128 7890 8080 10808 10809 12334 20170 20171"
-
-    echo "No host given, sweeping $base.0/24 for proxy ports..."
-
-    hosts=$(for i in $(seq 1 254); do
-              [[ "$self" == *" $base.$i "* ]] && continue
-              for p in $sweep; do echo "$base.$i $p"; done
-            done | xargs -P 200 -L1 bash -c 'nc -z -w 1 "$0" "$1" 2>/dev/null && echo "$0"' | sort -uV)
-
-    if [ -z "$hosts" ]; then
-      echo "No LAN host with a proxy port open on $base.0/24 (gateway: $gw)"
-      return 1
-    fi
-
-    while IFS= read -r h; do
-      [[ -z "$h" ]] && continue
-      echo
-      echo "=== $h ==="
-      scan_shared_proxy "$h" "$mode" || rc=1
-    done <<< "$hosts"
-    return $rc
-  fi
-
-  local extra="1080 1081 1082 1086 1087 1088 1089 2080 2081 3128 3129 3306 3389 \
-5432 5900 6379 7890 7891 7892 7893 7897 8000 8001 8008 8080 8081 8082 8088 8118 \
-8123 8388 8443 8888 8889 9000 9050 9090 9150 9999 10800 10801 10802 10808 10809 \
-10810 10811 12345 20170 20171 20172 20173 33210"
-
-  local ports
-  case "$mode" in
-    common) ports=$({ seq 1 1024; tr ' ' '\n' <<< "$extra"; } | sort -un) ;;
-    all)    ports=$(seq 1 65535) ;;
-    *-*)    ports=$(seq "${mode%-*}" "${mode#*-}") ;;
-    *)      ports="$mode" ;;
-  esac
-
-  echo "Scanning $host ($mode: $(wc -w <<< "$ports" | tr -d ' ') ports) ..."
-  printf '\n%-8s %s\n' "PORT" "PROTOCOL"
-  printf '%-8s %s\n' "----" "--------"
-
-  local helper_file results_file found
-  helper_file=$(mktemp)
-  results_file=$(mktemp)
-  declare -f _detect_port_protocol > "$helper_file"
-
-  echo "$ports" | tr ' ' '\n' \
-    | xargs -P 200 -I{} bash -c '
-        host="$1"; port="$2"; helper="$3"
-        nc -z -w 1 "$host" "$port" 2>/dev/null || exit 0
-        source "$helper"
-        printf "%-8s %s\n" "$port" "$(_detect_port_protocol "$host" "$port")"
-      ' _ "$host" {} "$helper_file" \
-    | tee "$results_file"
-
-  found=$(wc -l < "$results_file" | tr -d ' ')
-  rm -f "$helper_file" "$results_file"
-
-  echo
-  if [ "${found:-0}" -eq 0 ]; then
-    echo "No open ports found on $host."
-    return 1
-  fi
-  echo "Done: $found open port(s) on $host."
-}
-
-test_proxy() {
-  if [[ "$1" == -h || "$1" == --help ]]; then
-    _usage "test_proxy" "Try each proxy scheme (http, socks5h, socks5, socks4a) against google.com." \
-      "test_proxy [host] [port]" \
-      "test_proxy                  # defaults 192.168.1.2:10808" \
-      "test_proxy 192.168.1.5 7890"
-    return 0
-  fi
-  local host="${1:-192.168.1.2}"
-  local port="${2:-10808}"
-  local url="https://www.google.com"
-  local scheme code ok=1
-
-  echo "Testing proxy $host:$port -> $url ..."
-  for scheme in http socks5h socks5 socks4a; do
-    code=$(curl -s -o /dev/null -m 8 -w '%{http_code}' \
-           -x "$scheme://$host:$port" "$url" 2>/dev/null)
-    if [ -n "$code" ] && [ "$code" != "000" ]; then
-      echo "  OK:   $scheme (HTTP $code)"
-      ok=0
-    else
-      echo "  FAIL: $scheme"
-    fi
-  done
-
-  return $ok
-}
-
-_set_no_proxy
-
-# ==============================================================================
-# NETWORK
-# ==============================================================================
-
-wifi_me()      { nmcli con show; }
-wifi_list()    { nmcli device wifi list; }
-wifi_active()  { nmcli connection show --active; }
-wifi_on()      { nmcli radio wifi on; }
-wifi_off()     { nmcli radio wifi off; }
-
-wifi_connect() {
-    local name="$1"
-    if [ -z "$name" ] || [ "$name" = -h ] || [ "$name" = --help ]; then
-        _usage "wifi_connect" "Connect to a Wi-Fi network (asks for the password if it is new)." \
-          "wifi_connect <wifi_name>" \
-          "wifi_connect MyHomeWifi  # connect, prompt for password if needed"
-        return 1
-    fi
-    nmcli --ask device wifi connect "$name"
-}
-
-wifi_disconnect() {
-    local name="$1"
-    if [ -z "$name" ] || [ "$name" = -h ] || [ "$name" = --help ]; then
-        _usage "wifi_disconnect" "Bring the named saved connection down." \
-          "wifi_disconnect <wifi_name>" \
-          "wifi_disconnect MyHomeWifi"
-        return 1
-    fi
-    nmcli connection down "$name"
-}
-
-wifi_scan() {
-    if [[ "$1" == -h || "$1" == --help ]]; then
-        _usage "wifi_scan" "Rescan for networks and list them." \
-          "wifi_scan" \
-          "wifi_scan"
-        return 0
-    fi
-    nmcli device wifi rescan && nmcli device wifi list
-}
-
-wifi_status() {
-    if [[ "$1" == -h || "$1" == --help ]]; then
-        _usage "wifi_status" "Show the Wi-Fi network you are connected to (signal, channel, rate)." \
-          "wifi_status" \
-          "wifi_status"
-        return 0
-    fi
-    nmcli -f IN-USE,SSID,SIGNAL,BARS,CHAN,RATE device wifi list | grep '^\*'
-}
-
-set_shecan_dns() {
-    if [[ "$1" == -h || "$1" == --help ]]; then
-        _usage "set_shecan_dns" "Set custom DNS on a NetworkManager connection and restart it (defaults: DialupInternet, Shecan DNS)." \
-          "set_shecan_dns [connection] [dns1,dns2]   or   set_shecan_dns <dns1,dns2>" \
-          "set_shecan_dns                       # DialupInternet with Shecan defaults" \
-          "set_shecan_dns MyWifi" \
-          "set_shecan_dns MyWifi 1.1.1.1,1.0.0.1"
-        return 0
-    fi
-    local conn_name="${1:-DialupInternet}"
-    local dns_servers="${2:-178.22.122.101,185.51.200.1}"
-    if [ $# -eq 1 ]; then
-        dns_servers="$1"
-        conn_name="DialupInternet"
-    fi
-    echo "=== Setting Shecan DNS ==="
-    echo "Connection   : $conn_name"
-    echo "DNS Servers  : $dns_servers"
-    echo "--------------------------------"
-    nmcli connection modify "$conn_name" ipv4.dns "$dns_servers"
-    nmcli connection modify "$conn_name" ipv4.ignore-auto-dns yes
-    echo "Restarting connection..."
-    nmcli connection down "$conn_name" && nmcli connection up "$conn_name"
-    echo "=== Done! Current resolv.conf ==="
-    cat /etc/resolv.conf
-}
-
-unset_shecan_dns() {
-    if [[ "$1" == -h || "$1" == --help ]]; then
-        _usage "unset_shecan_dns" "Clear custom DNS and turn automatic DNS back on (default connection DialupInternet)." \
-          "unset_shecan_dns [connection]" \
-          "unset_shecan_dns" \
-          "unset_shecan_dns MyWifi"
-        return 0
-    fi
-    local conn_name="${1:-DialupInternet}"
-    echo "=== Resetting DNS for: $conn_name ==="
-    nmcli connection modify "$conn_name" ipv4.dns ""
-    nmcli connection modify "$conn_name" ipv4.ignore-auto-dns no
-    nmcli connection up "$conn_name"
-    echo "=== DNS Reset Completed ==="
-    cat /etc/resolv.conf
-}
-
-curl_test() {
-    if [[ "$1" == -h || "$1" == --help ]]; then
-        _usage "curl_test" "Print your public IP address." \
-          "curl_test" \
-          "curl_test"
-        return 0
-    fi
-    curl https://api.ipify.org
-}
-
-bat_info() {
-    if [[ "$1" == -h || "$1" == --help ]]; then
-        _usage "bat_info" "Show battery status and charge percentage." \
-          "bat_info" \
-          "bat_info"
-        return 0
-    fi
-    cat /sys/class/power_supply/BAT*/{status,capacity}
-}
-
-scan_ports() {
-    if [[ -z "$1" || "$1" == -h || "$1" == --help ]]; then
-        _usage "scan_ports" "Run nmap on the top 100 TCP and UDP ports (needs sudo and nmap)." \
-          "scan_ports <IP>" \
-          "scan_ports 192.168.1.10"
-        return 1
-    fi
-    sudo nmap -sS -sU --top-ports 100 -T5 --open "$1"
-}
-
-ping_all() {
-  if [[ "$1" == -h || "$1" == --help ]]; then
-    _usage "ping_all" "Ping hosts in parallel and show loss, average latency and status." \
-      "ping_all [-c count] host1 host2 ..." \
-      "ping_all 8.8.8.8 1.1.1.1" \
-      "ping_all -c 5 google.com github.com"
-    return 0
-  fi
-  local count=3
-  while [ $# -gt 0 ]; do
-    case "$1" in
-      -c) count="$2"; shift 2 ;;
-      *)  break ;;
-    esac
-  done
-
-  if [ $# -lt 1 ]; then
-    _usage "ping_all" "Ping hosts in parallel." "ping_all [-c count] host1 host2 ..."
-    return 1
-  fi
-
-  local host tmp i=0 failed=0 f wait_opt limit=$((count * 2 + 3))
-  local -a tmo
-
-  if [ "$(uname)" = "Darwin" ]; then wait_opt=2000; else wait_opt=2; fi
-
-  if command -v timeout >/dev/null 2>&1; then
-    tmo=(timeout "$limit")
-  elif command -v gtimeout >/dev/null 2>&1; then
-    tmo=(gtimeout "$limit")
-  else
-    tmo=(perl -e 'alarm shift; exec @ARGV' "$limit")
-  fi
-
-  tmp=$(mktemp -d)
-
-  printf '%-26s %-8s %-12s %s\n' "HOST" "LOSS" "AVG" "RESULT"
-  printf '%-26s %-8s %-12s %s\n' "----" "----" "---" "------"
-
-  (
-    for host in "$@"; do
-      i=$((i + 1))
-      (
-        out=$("${tmo[@]}" ping -c "$count" -W "$wait_opt" "$host" 2>&1)
-        rc=$?
-
-        loss=$(grep -Eo '[0-9.]+% packet loss' <<< "$out" | grep -Eo '^[0-9.]+')
-        avg=$(grep -E 'min/avg/max' <<< "$out" | awk -F'=' '{print $2}' | awk -F'/' '{print $2}')
-
-        up=0
-        if grep -qiE 'cannot resolve|unknown host|not known|name or service' <<< "$out"; then
-          result="DNS FAILED"; loss="-"; avg="-"
-        elif [ -z "$loss" ]; then
-          if [ $rc -eq 124 ] || [ $rc -eq 142 ]; then
-            result="HUNG (no reply before timeout)"
-          else
-            result="FAILED: $(head -1 <<< "$out")"
-          fi
-          loss="-"; avg="-"
-        elif awk -v l="$loss" 'BEGIN{exit !(l >= 100)}'; then
-          result="DOWN (no replies)"; loss="100%"; avg="-"
-        elif awk -v l="$loss" 'BEGIN{exit !(l > 0)}'; then
-          result="UP (packet loss)"; loss="${loss}%"; avg="${avg} ms"; up=1
-        else
-          result="UP"; loss="0%"; avg="${avg} ms"; up=1
-        fi
-
-        echo "$up" > "$tmp/$i.up"
-        printf '%-26s %-8s %-12s %s\n' "$host" "$loss" "$avg" "$result"
-      ) < /dev/null &
-    done
-    wait
-  )
-
-  for f in "$tmp"/*.up; do
-    [ "$(cat "$f" 2>/dev/null)" != "1" ] && failed=1
-  done
-
-  rm -rf "$tmp"
-  return $failed
-}
-
-ssh_test() {
-  if [[ "$1" == -h || "$1" == --help ]]; then
-    _usage "ssh_test" "Check SSH login on several hosts in parallel. Default user: root." \
-      "ssh_test [-u user] [-p default_port] [user_name] host1[:port] host2[:port] ..." \
-      "ssh_test 217.60.39.156 31.56.146.152" \
-      "ssh_test ubuntu 217.60.39.156" \
-      "ssh_test -u ubuntu 217.60.39.156:2222" \
-      "ssh_test -p 2222 217.60.39.156 31.56.146.152"
-    return 0
-  fi
-  local default_port=22 user=root user_set=0 failed=0
-  while [ $# -gt 0 ]; do
-    case "$1" in
-      -p) default_port="$2"; shift 2 ;;
-      -u) user="$2"; user_set=1; shift 2 ;;
-      *)  break ;;
-    esac
-  done
-
-  if [ $user_set -eq 0 ] && [ $# -ge 2 ] \
-     && ! [[ "$1" =~ ^[0-9]+(\.[0-9]+){3}(:[0-9]+)?$ ]] && [[ "$1" != *.* ]]; then
-    user="$1"; shift
-  fi
-
-  if [ $# -lt 1 ]; then
-    _usage "ssh_test" "Check SSH login on several hosts in parallel." \
-      "ssh_test [-u user] [-p default_port] [user_name] host1[:port] host2[:port] ..."
-    return 1
-  fi
-
-  local target host port tmp i=0 f
-  local -a tmo
-
-  if command -v timeout >/dev/null 2>&1; then
-    tmo=(timeout 12)
-  elif command -v gtimeout >/dev/null 2>&1; then
-    tmo=(gtimeout 12)
-  else
-    tmo=(perl -e 'alarm shift; exec @ARGV' 12)
-  fi
-
-  tmp=$(mktemp -d)
-
-  printf '%-28s %s\n' "TARGET" "RESULT"
-  printf '%-28s %s\n' "------" "------"
-
-  (
-    for target in "$@"; do
-      i=$((i + 1))
-      host="${target%%:*}"
-      port="$default_port"
-      [[ "$target" == *:* ]] && port="${target##*:}"
-
-      (
-        out=$("${tmo[@]}" ssh -n \
-                  -o BatchMode=yes \
-                  -o ConnectTimeout=5 \
-                  -o ConnectionAttempts=1 \
-                  -o ServerAliveInterval=3 \
-                  -o ServerAliveCountMax=1 \
-                  -o StrictHostKeyChecking=accept-new \
-                  -p "$port" "$user@$host" exit 2>&1)
-        rc=$?
-
-        if [ $rc -eq 0 ]; then
-          result="OK (login works)"
-        elif [ $rc -eq 124 ] || [ $rc -eq 142 ]; then
-          result="HUNG (TCP connects but SSH never answers, likely firewall/tarpit)"
-        elif grep -qi "permission denied" <<< "$out"; then
-          result="PORT OPEN, auth failed (no key / wrong user)"
-        elif grep -qi "host key verification failed\|identification has changed" <<< "$out"; then
-          result="HOST KEY CHANGED (check ~/.ssh/known_hosts)"
-        elif grep -qi "refused" <<< "$out"; then
-          result="CONNECTION REFUSED (nothing listening on port $port)"
-        elif grep -qi "timed out" <<< "$out"; then
-          result="TIMEOUT (host down or port filtered)"
-        elif grep -qi "no route\|unreachable" <<< "$out"; then
-          result="UNREACHABLE (no route to host)"
-        elif grep -qi "could not resolve" <<< "$out"; then
-          result="DNS FAILED"
-        else
-          result="FAILED: $(head -1 <<< "$out")"
-        fi
-
-        echo "$rc" > "$tmp/$i.rc"
-        printf '%-28s %s\n' "$user@$host:$port" "$result"
-      ) < /dev/null &
-    done
-    wait
-  )
-
-  for f in "$tmp"/*.rc; do
-    [ "$(cat "$f" 2>/dev/null)" != "0" ] && failed=1
-  done
-
-  rm -rf "$tmp"
-  return $failed
-}
-
-scan_server_ports() {
-  if [[ "$1" == -h || "$1" == --help ]]; then
-    _usage "scan_server_ports" "Fast TCP port scan with service names; shows the owning process for local hosts." \
-      "scan_server_ports [host] [common|all|START-END|port]" \
-      "scan_server_ports                         # this server, common ports" \
-      "scan_server_ports 104.252.111.25 all      # all 65535 ports" \
-      "scan_server_ports 127.0.0.1 10000-11000   # a range" \
-      "scan_server_ports 104.252.111.25 10808    # one port"
-    return 0
-  fi
-  local host="${1:-127.0.0.1}"
-  local mode="${2:-common}"
-  local extra="1080 1081 3128 3306 3389 5432 5900 6379 7890 8000 8080 8081 8088 \
-8118 8388 8443 8888 9000 9050 9090 10800 10808 10809 10810 12345 20170 27017"
-
-  local ports
-  case "$mode" in
-    common) ports=$({ seq 1 1024; tr ' ' '\n' <<< "$extra"; } | sort -un) ;;
-    all)    ports=$(seq 1 65535) ;;
-    *-*)    ports=$(seq "${mode%-*}" "${mode#*-}") ;;
-    *)      ports="$mode" ;;
-  esac
-
-  echo "Scanning $host ($mode: $(wc -w <<< "$ports") ports) ..."
-
-  local open
-  open=$(printf '%s\n' $ports \
-    | xargs -P 200 -I{} timeout 1 bash -c \
-        '(echo > /dev/tcp/$0/$1) 2>/dev/null && echo $1' "$host" {} \
-    | sort -n)
-
-  if [ -z "$open" ]; then
-    echo "No open ports found on $host."
-    return 1
-  fi
-
-  local is_local=0
-  case "$host" in 127.*|localhost|"$(hostname -I 2>/dev/null | awk '{print $1}')"|104.252.111.25) is_local=1 ;; esac
-
-  printf '\n%-8s %-16s %s\n' "PORT" "SERVICE" "PROCESS"
-  printf '%-8s %-16s %s\n' "----" "-------" "-------"
-
-  local p svc proc
-  for p in $open; do
-    svc=$(getent services "$p/tcp" 2>/dev/null | awk '{print $1}')
-    proc="-"
-    if [ $is_local -eq 1 ]; then
-      proc=$(sudo ss -Hltnp "sport = :$p" 2>/dev/null \
-             | grep -o 'users:(("[^"]*"' | head -1 | sed 's/users:(("//; s/"$//')
-      [ -z "$proc" ] && proc="-"
-    fi
-    printf '%-8s %-16s %s\n' "$p" "${svc:--}" "$proc"
-  done
-}
-
-flush() {
-  local ACTION="${1:-restore}" STATE_DIR="$HOME/.config/net-state"
-  local R=$'\e[31m' G=$'\e[32m' Y=$'\e[33m' C=$'\e[36m' B=$'\e[1m' D=$'\e[2m' Z=$'\e[0m'
-
-  if [[ "$ACTION" == -h || "$ACTION" == --help ]]; then
-    _usage "flush" "Snapshot or hard-reset the network state." \
-      "flush save | restore | status" \
-      "flush save      # snapshot while the network is clean" \
-      "flush restore   # kill VPN/proxy processes, reset routes, NetworkManager and DNS" \
-      "flush status    # show current network and saved-state info"
-    return 0
-  fi
-
-  _fl_head() { printf '\n%s%s%s%s\n%s%s%s\n' "$B" "$C" "$1" "$Z" "$D" "──────────────────────────────────────" "$Z"; }
-  _fl_step() { printf '\n%s[%s]%s %s%s%s\n' "$D" "$1" "$Z" "$B" "$2" "$Z"; }
-  _fl_ok()   { printf '  %s✓%s %s\n' "$G" "$Z" "$1"; }
-  _fl_info() { printf '  %s↳%s %s\n' "$D" "$Z" "$1"; }
-  _fl_warn() { printf '  %s!%s %s\n' "$Y" "$Z" "$1"; }
-  _fl_bad()  { printf '  %s✗%s %s\n' "$R" "$Z" "$1"; }
-  _fl_kv()   { printf '  %s%-14s%s %s\n' "$D" "$1" "$Z" "$2"; }
-  _fl_dns()  { resolvectl status 2>/dev/null | awk '/DNS Servers/ {$1=$2=""; print; exit}' | xargs; }
-
-  _fl_save() {
-    _fl_head "Save network state"
-    mkdir -p "$STATE_DIR"
-    ip route show default > "$STATE_DIR/default_route"
-    nmcli -t -f NAME,STATE,DEVICE con show --active > "$STATE_DIR/active_connections"
-    resolvectl status 2>/dev/null > "$STATE_DIR/dns_state"
-    cp /etc/resolv.conf "$STATE_DIR/resolv.conf.bak" 2>/dev/null
-    ip route | awk '/default/ {print $5; exit}' > "$STATE_DIR/primary_iface"
-    _fl_ok "saved to $STATE_DIR"
-    _fl_kv "interface" "$(<"$STATE_DIR/primary_iface")"
-    _fl_kv "connections" "$(awk -F: '{print $1}' "$STATE_DIR/active_connections" | paste -sd, -)"
-  }
-
-  _fl_restore() {
-    _fl_head "Network hard reset"
-
-    _fl_step "1/7" "Killing VPN / proxy processes"
-    local p
-    for p in openvpn sshuttle v2ray xray v2rayA; do
-      if pgrep -f "$p" >/dev/null 2>&1; then
-        sudo pkill -9 -f "$p" 2>/dev/null
-        _fl_info "killed $p"
-      fi
-    done
-    sleep 1
-
-    _fl_step "2/7" "Removing virtual interfaces"
-    local iface found=0
-    while read -r iface; do
-      found=1
-      _fl_info "removing $iface"
-      sudo ip link set "$iface" down 2>/dev/null
-      sudo ip link delete "$iface" 2>/dev/null
-    done < <(ip -o link show | awk -F': ' '{print $2}' | grep -E '^(tun|tap|wg|vpn)')
-    (( found )) || _fl_info "none found"
-
-    _fl_step "3/7" "Resetting routing tables"
-    sudo ip route flush table main 2>/dev/null
-    sudo ip route flush cache 2>/dev/null
-    sudo ip rule flush 2>/dev/null
-    sudo ip rule add priority 0     lookup local   2>/dev/null
-    sudo ip rule add priority 32766 lookup main    2>/dev/null
-    sudo ip rule add priority 32767 lookup default 2>/dev/null
-    _fl_ok "routes and rules reset"
-
-    _fl_step "4/7" "Restarting NetworkManager"
-    sudo systemctl stop NetworkManager; sleep 2
-    sudo systemctl start NetworkManager; sleep 4
-    _fl_ok "NetworkManager restarted"
-
-    _fl_step "5/7" "Reconnecting"
-    if [[ -f "$STATE_DIR/active_connections" ]]; then
-      local name state device
-      while IFS=: read -r name state device; do
-        _fl_info "bringing up: $name (was on $device)"
-        if nmcli con up "$name" &>/dev/null; then
-          _fl_ok "connected: $name"
-          break
-        fi
-      done < "$STATE_DIR/active_connections"
-    else
-      _fl_warn "no saved state, cycling networking"
-      nmcli networking off; sleep 2; nmcli networking on
-    fi
-    sleep 3
-
-    _fl_step "6/7" "Checking default route"
-    if ! ip route | grep -q default; then
-      _fl_warn "default route missing, restoring"
-      [[ -f "$STATE_DIR/default_route" ]] && sudo ip route add $(<"$STATE_DIR/default_route") 2>/dev/null
-      local PRIMARY
-      PRIMARY=$(cat "$STATE_DIR/primary_iface" 2>/dev/null \
-                || ip -o link show | grep -v lo | awk -F': ' '{print $2; exit}')
-      nmcli dev connect "$PRIMARY" &>/dev/null
-    else
-      _fl_ok "$(ip route | grep default | head -n1)"
-    fi
-
-    _fl_step "7/7" "Resetting DNS"
-    sudo resolvectl flush-caches 2>/dev/null
-    sudo systemctl restart systemd-resolved 2>/dev/null
-    if [[ -f "$STATE_DIR/resolv.conf.bak" ]] && ! grep -q nameserver /etc/resolv.conf 2>/dev/null; then
-      sudo cp "$STATE_DIR/resolv.conf.bak" /etc/resolv.conf
-      _fl_info "restored resolv.conf from backup"
-    fi
-    _fl_ok "DNS caches flushed"
-
-    _fl_head "Result"
-    sleep 2
-    if ping -c 2 -W 3 8.8.8.8 &>/dev/null; then
-      _fl_ok "${B}Internet OK${Z}"
-      _fl_kv "route" "$(ip route | grep default | head -n1)"
-      _fl_kv "dns" "$(_fl_dns || grep -m1 nameserver /etc/resolv.conf)"
-    else
-      _fl_bad "${B}Still no internet${Z}"
-      _fl_info "sudo systemctl restart NetworkManager && nmcli networking off && nmcli networking on"
-      _fl_info "sudo reboot"
-    fi
-  }
-
-  _fl_status() {
-    _fl_head "Current network state"
-    _fl_kv "default route" "$(ip route | grep default | head -n1)"
-    _fl_kv "connections" "$(nmcli -t -f NAME con show --active | paste -sd, -)"
-    _fl_kv "dns" "$(_fl_dns || grep -m1 nameserver /etc/resolv.conf)"
-    _fl_kv "interfaces" "$(ip -o link show up | awk -F': ' '{print $2}' | paste -sd' ' -)"
-    if [[ -d $STATE_DIR ]]; then
-      _fl_kv "saved state" "${G}$STATE_DIR${Z}"
-    else
-      _fl_kv "saved state" "${Y}none, run 'flush save' while the network is clean${Z}"
-    fi
-  }
-
-  case "$ACTION" in
-    save)    _fl_save ;;
-    restore) _fl_restore ;;
-    status)  _fl_status ;;
-    *)
-      _usage "flush" "Snapshot or hard-reset the network state." \
-        "flush save | restore | status"
-      ;;
-  esac
-
-  unset -f _fl_head _fl_step _fl_ok _fl_info _fl_warn _fl_bad _fl_kv _fl_dns \
-           _fl_save _fl_restore _fl_status 2>/dev/null
-}
-
-# ==============================================================================
-# QUICK DEV SERVERS
-# ==============================================================================
-
-pyserver() {
-    if [[ "$1" == -h || "$1" == --help ]]; then
-        _usage "pyserver" "Serve the current directory with Python's built-in HTTP server." \
-          "pyserver [port=3000]" \
-          "pyserver" \
-          "pyserver 8080"
-        return 0
-    fi
-    python3 -m http.server "${1:-3000}"
-}
-
-jsserver() {
-    if [[ "$1" == -h || "$1" == --help ]]; then
-        _usage "jsserver" "Serve the current directory with http-server (via npx)." \
-          "jsserver [port=3000]" \
-          "jsserver" \
-          "jsserver 8080"
-        return 0
-    fi
-    npx --yes http-server -p "${1:-3000}"
-}
-
-rustserver() {
-    if [[ "$1" == -h || "$1" == --help ]]; then
-        _usage "rustserver" "Serve the current directory with miniserve (cargo install miniserve)." \
-          "rustserver [port=3000]" \
-          "rustserver" \
-          "rustserver 8080"
-        return 0
-    fi
-    miniserve -p "${1:-3000}" .
-}
-
-phpserver() {
-    if [[ "$1" == -h || "$1" == --help ]]; then
-        _usage "phpserver" "Start PHP's built-in server for the current directory on 0.0.0.0." \
-          "phpserver [port=3000]" \
-          "phpserver" \
-          "phpserver 8080"
-        return 0
-    fi
-    php -S "0.0.0.0:${1:-3000}"
-}
-
-# ==============================================================================
-# SYSTEM MONITOR: syscheck [interval=2] [rows=8]    (Ctrl+C to stop)
-# ==============================================================================
-
-syscheck() {
-  if [[ "$1" == -h || "$1" == --help ]]; then
-    _usage "syscheck" "Live CPU, memory, swap, disk and top processes. Refreshes until Ctrl+C." \
-      "syscheck [interval=2] [rows=8]" \
-      "syscheck        # every 2s, 8 processes" \
-      "syscheck 1 15   # every 1s, 15 processes"
-    return 0
-  fi
-  local iv="${1:-2}" rows="${2:-8}"
-  while true; do
-    clear
-    echo "== $(hostname) · $(date +%T) · load: $(cut -d' ' -f1-3 /proc/loadavg) · up: $(uptime -p)"
-    echo; echo "== Memory"; free -h
-    echo; echo "== Swap";   swapon --show 2>/dev/null || echo "no swap"
-    echo; echo "== Disk";   df -h -x tmpfs -x devtmpfs -x squashfs -x overlay 2>/dev/null
-    echo; echo "== Top processes"
-    ps -eo pid,user,pcpu,pmem,etime,comm --sort=-pcpu | head -n $((rows + 1))
-    sleep "$iv"
-  done
-}
-
+    autocmd VimEnter * call s:MarksLoad()
+  endif
+augroup END
