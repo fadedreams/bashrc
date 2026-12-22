@@ -5,6 +5,9 @@ case $- in
   *) return ;;
 esac
 
+# Drop old aliases so they cannot break function definitions below
+unalias -a
+
 # ==============================================================================
 # ENVIRONMENT
 # ==============================================================================
